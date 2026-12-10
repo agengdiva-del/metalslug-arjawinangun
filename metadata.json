@@ -1,0 +1,6 @@
+{
+  "name": "Arjawinangun Delivery",
+  "description": "Game aksi side-scrolling ala Metal Slug dengan senjata buah-buahan Nusantara, musuh menantang, dan boss fight di setiap akhir level.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
