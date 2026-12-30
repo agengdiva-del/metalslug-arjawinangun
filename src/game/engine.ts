@@ -129,7 +129,7 @@ export class ArjawinangunEngine {
     onHudUpdate: (hud: HudSnapshot) => void
   ) {
     this.canvas = canvas;
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { alpha: false });
     if (!context) {
       throw new Error('Could not initialize 2D canvas context');
     }
@@ -152,6 +152,8 @@ export class ArjawinangunEngine {
 
   private attachListeners(): void {
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleResize);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
@@ -166,6 +168,8 @@ export class ArjawinangunEngine {
       cancelAnimationFrame(this.rafId);
     }
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleResize);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
@@ -179,18 +183,33 @@ export class ArjawinangunEngine {
     this.resize();
   };
 
+  private handleVisibilityChange = (): void => {
+    if (document.hidden && this.screen === 'PLAYING') {
+      this.pauseGame();
+    }
+  };
+
   public resize(): void {
     const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(320, rect.width || window.innerWidth);
-    const h = Math.max(240, rect.height || window.innerHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const h = Math.max(200, rect.height || window.innerHeight);
+    const isCoarse =
+      typeof window !== 'undefined' &&
+      (window.matchMedia('(pointer: coarse)').matches || w < 1024);
+    const maxDpr = isCoarse ? 1.5 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     this.viewH = 720;
-    this.viewW = Math.max(920, Math.min(1560, Math.round((w / h) * 720)));
+    this.viewW = Math.max(920, Math.min(1920, Math.round((w / h) * 720)));
 
-    this.canvas.width = Math.round(this.viewW * dpr);
-    this.canvas.height = Math.round(this.viewH * dpr);
+    const nextW = Math.round(this.viewW * dpr);
+    const nextH = Math.round(this.viewH * dpr);
+    if (this.canvas.width !== nextW || this.canvas.height !== nextH) {
+      this.canvas.width = nextW;
+      this.canvas.height = nextH;
+    }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.render();
   }
 
   private handleBlur = (): void => {
@@ -366,7 +385,15 @@ export class ArjawinangunEngine {
     if (this.screen === 'PLAYING') {
       this.held.clear();
       this.mouseDown = false;
+      this.touchHeld = {
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+        shoot: false,
+      };
       this.screen = 'PAUSED';
+      this.render();
       this.emitHud(true);
     }
   }
@@ -475,12 +502,13 @@ export class ArjawinangunEngine {
 
       if (this.screen === 'PLAYING') {
         this.update(dt);
+        this.render();
       } else if (this.screen === 'TITLE_MENU') {
         this.elapsedTime += dt;
         this.cameraX = (this.elapsedTime * 35) % 1600;
+        this.render();
       }
 
-      this.render();
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
@@ -506,6 +534,9 @@ export class ArjawinangunEngine {
     this.updatePickups(dt);
     this.updateCrates(dt);
     this.updateParticles(dt);
+    if (this.particles.length > 140) {
+      this.particles.splice(0, this.particles.length - 140);
+    }
     this.updateFloatingTexts(dt);
 
     if (this.comboTimer > 0) {
@@ -516,7 +547,7 @@ export class ArjawinangunEngine {
     }
 
     this.lastHudEmit += dt;
-    if (this.lastHudEmit >= 0.06) {
+    if (this.lastHudEmit >= 0.09) {
       this.lastHudEmit = 0;
       this.emitHud(false);
     }

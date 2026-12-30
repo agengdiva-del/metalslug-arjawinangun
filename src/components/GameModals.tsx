@@ -23,8 +23,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
   }
 
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center bg-stone-950/75 p-4">
-      <div className="w-full max-w-md rounded-3xl bg-stone-900 border-2 border-amber-400/50 p-6 md:p-7 shadow-2xl text-amber-50">
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-stone-950/75 p-3">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl bg-stone-900 border-2 border-amber-400/50 p-5 md:p-7 [@media(max-height:500px)]:p-4 shadow-2xl text-amber-50">
         {hud.screen === 'PAUSED' && (
           <>
             <h2 className="font-display font-bold text-3xl tracking-wide text-amber-300">

@@ -76,13 +76,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Left-Aligned Title Lockup & Controls */}
-      <div className="relative z-10 h-full flex flex-col justify-between px-8 py-10 md:px-14 md:py-12 max-w-2xl">
-        <div className="flex items-center gap-3.5 text-sm font-bold tracking-wide text-amber-200/95">
+      <div className="relative z-10 h-full flex flex-col justify-between px-6 py-6 md:px-14 md:py-10 max-w-2xl [@media(max-height:500px)]:py-3 [@media(max-height:500px)]:px-8">
+        <div className="flex items-center gap-3 text-xs sm:text-sm font-bold tracking-wide text-amber-200/95">
           <img
             src="/icons/icon-192.png"
             alt="Logo Arjawinangun Delivery"
             referrerPolicy="no-referrer"
-            className="w-12 h-12 rounded-xl shadow-lg shadow-black/60 shrink-0"
+            className="w-10 h-10 sm:w-12 sm:h-12 [@media(max-height:500px)]:w-9 [@media(max-height:500px)]:h-9 rounded-xl shadow-lg shadow-black/60 shrink-0"
           />
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span>5 Misi Seru</span>
@@ -101,11 +101,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </div>
 
-        <div className="my-auto py-4">
+        <div className="my-auto py-2 [@media(max-height:500px)]:py-1">
           {/* Kid-Friendly Rounded SVG Title Lockup */}
           <svg
             viewBox="0 0 600 170"
-            className="w-full max-w-[540px] h-auto drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
+            className="w-full max-w-[500px] [@media(max-height:500px)]:max-w-[330px] h-auto drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
             role="img"
             aria-label="Arjawinangun Delivery"
           >
@@ -181,25 +181,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </text>
           </svg>
 
-          <p className="mt-4 text-base md:text-lg font-semibold text-amber-50/95 max-w-lg leading-relaxed">
+          <p className="mt-3 [@media(max-height:500px)]:mt-1.5 text-sm md:text-base [@media(max-height:500px)]:text-xs font-semibold text-amber-50/95 max-w-lg leading-relaxed">
             Ayo bantu Kurir Arjawinangun mengantar paket buah segar sambil mengalahkan pasukan pengganggu di setiap jalan!
           </p>
 
           {/* Difficulty Selector & Primary Start CTA */}
-          <div className="mt-7 flex flex-wrap items-center gap-4">
+          <div className="mt-5 [@media(max-height:500px)]:mt-3 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => onStart(difficulty)}
-              className="px-8 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 active:translate-y-0.5 text-stone-950 font-display font-bold text-2xl tracking-wide shadow-lg shadow-amber-950/50 border-b-4 border-amber-600 transition-all cursor-pointer whitespace-nowrap"
+              className="px-7 py-3 [@media(max-height:500px)]:px-6 [@media(max-height:500px)]:py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 active:translate-y-0.5 text-stone-950 font-display font-bold text-xl [@media(max-height:500px)]:text-lg tracking-wide shadow-lg shadow-amber-950/50 border-b-4 border-amber-600 transition-all cursor-pointer whitespace-nowrap"
             >
               Mulai Main
             </button>
 
-            <div className="flex items-center p-1.5 rounded-2xl bg-stone-900/90 border-2 border-stone-700/80">
+            <div className="flex items-center p-1 rounded-2xl bg-stone-900/90 border-2 border-stone-700/80">
               <button
                 type="button"
                 onClick={() => setDifficulty('normal')}
-                className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   difficulty === 'normal'
                     ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
                     : 'text-stone-400 hover:text-stone-200 border border-transparent'
@@ -210,7 +210,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setDifficulty('hard')}
-                className={`px-4 py-2 rounded-xl text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   difficulty === 'hard'
                     ? 'bg-orange-500/25 text-orange-300 border border-orange-400/50'
                     : 'text-stone-400 hover:text-stone-200 border border-transparent'
@@ -222,9 +222,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </div>
 
-        {/* Single Flat Control-Hint Line */}
-        <div className="text-xs md:text-sm text-amber-100/90 font-semibold tracking-wide">
-          Gerak: WASD / Panah · Lompat: Spasi · Tembak: Otomatis · Bom Durian: K · Ganti Buah: 1-4 · Jeda: Esc
+        {/* Compact Control Hint (hidden on ultra-short touch phones so screen stays clean) */}
+        <div className="hidden sm:block [@media(max-height:500px)]:text-[11px] text-xs md:text-sm text-amber-100/85 font-semibold tracking-wide">
+          Gerak: WASD / Panah · Lompat: Spasi · Tembak: Otomatis · Bom: K · Buah: 1-4 · Jeda: Esc
         </div>
       </div>
     </div>

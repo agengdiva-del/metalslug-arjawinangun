@@ -1,4 +1,4 @@
-name: Build Arjawinangun Delivery APK
+name: Build Android APK
 
 on:
   push:
@@ -7,8 +7,12 @@ on:
       - master
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-apk:
+    name: Build Arjawinangun Delivery APK
     runs-on: ubuntu-latest
 
     steps:
@@ -28,32 +32,103 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          cmdline-version: '16.0'
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Install dependencies
-        run: npm install --legacy-peer-deps
+        run: npm install
 
       - name: Build web assets
         run: npm run build
 
-      - name: Add & Sync Capacitor Android
+      - name: Add and sync Capacitor Android project
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x android/gradlew
+      - name: Apply custom Arjawinangun Delivery APK logo & splash screen
+        run: |
+          RES_DIR="android/app/src/main/res"
+          if [ -d "android-icons" ]; then
+            for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p "${RES_DIR}/${dir}"
+              cp -f "android-icons/${dir}/ic_launcher.png" "${RES_DIR}/${dir}/ic_launcher.png"
+              cp -f "android-icons/${dir}/ic_launcher_round.png" "${RES_DIR}/${dir}/ic_launcher_round.png"
+              cp -f "android-icons/${dir}/ic_launcher_foreground.png" "${RES_DIR}/${dir}/ic_launcher_foreground.png"
+            done
+            if [ -f "android-icons/drawable/splash.png" ]; then
+              for ddir in drawable drawable-land-mdpi drawable-land-hdpi drawable-land-xhdpi drawable-land-xxhdpi drawable-land-xxxhdpi; do
+                mkdir -p "${RES_DIR}/${ddir}"
+                cp -f "android-icons/drawable/splash.png" "${RES_DIR}/${ddir}/splash.png"
+              done
+            fi
+          fi
+          mkdir -p "${RES_DIR}/values" "${RES_DIR}/mipmap-anydpi-v26"
+          cat > "${RES_DIR}/values/ic_launcher_background.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#6e0c1a</color>
+          </resources>
+          EOF
+          cat > "${RES_DIR}/mipmap-anydpi-v26/ic_launcher.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+          cat > "${RES_DIR}/mipmap-anydpi-v26/ic_launcher_round.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+      - name: Configure strict landscape fullscreen & hardware acceleration
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            node -e '
+              const fs = require("fs");
+              const p = "android/app/src/main/AndroidManifest.xml";
+              let s = fs.readFileSync(p, "utf8");
+              if (!s.includes("hardwareAccelerated")) {
+                s = s.replace(/<application\b/, "<application android:hardwareAccelerated=\"true\"");
+              }
+              if (!s.includes("screenOrientation")) {
+                s = s.replace(/(android:name="[^"]*MainActivity")/, "$1 android:screenOrientation=\"sensorLandscape\" android:resizeableActivity=\"false\"");
+              } else {
+                s = s.replace(/android:screenOrientation="[^"]*"/, "android:screenOrientation=\"sensorLandscape\"");
+              }
+              if (!s.includes("smallestScreenSize")) {
+                s = s.replace(/(android:name="[^"]*MainActivity")/, "$1 android:configChanges=\"orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode\"");
+              }
+              fs.writeFileSync(p, s);
+            '
+          fi
+          STYLES="android/app/src/main/res/values/styles.xml"
+          if [ -f "$STYLES" ]; then
+            node -e '
+              const fs = require("fs");
+              const p = "android/app/src/main/res/values/styles.xml";
+              let s = fs.readFileSync(p, "utf8");
+              if (!s.includes("windowFullscreen")) {
+                s = s.replace("</style>", "    <item name=\"android:windowFullscreen\">true</item>\n    <item name=\"android:windowContentOverlay\">@null</item>\n</style>");
+              }
+              fs.writeFileSync(p, s);
+            '
+          fi
 
       - name: Build Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Arjawinangun-Delivery-APK
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
