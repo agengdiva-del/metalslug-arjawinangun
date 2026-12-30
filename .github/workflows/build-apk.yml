@@ -38,8 +38,12 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Sync Capacitor Android
-        run: npx cap sync android
+      - name: Add & Sync Capacitor Android
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
 
       - name: Make Gradle wrapper executable
         run: chmod +x android/gradlew
