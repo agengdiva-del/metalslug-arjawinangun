@@ -72,36 +72,49 @@ const BOSS_SPRITE_URLS: Record<BossEntity['kind'], string> = {
 };
 
 const backdropCache: Partial<Record<LevelConfig['theme'], HTMLImageElement>> = {};
+const backdropTileCache: Partial<Record<LevelConfig['theme'], HTMLCanvasElement>> = {};
 const bossSpriteCache: Partial<Record<BossEntity['kind'], HTMLImageElement>> = {};
 const bossFlashMaskCache: Partial<Record<BossEntity['kind'], HTMLCanvasElement>> = {};
+const glowSpriteCache: Record<string, HTMLCanvasElement> = {};
+const themeGradCache: Partial<
+  Record<
+    string,
+    {
+      sky: CanvasGradient;
+      haze: CanvasGradient;
+      road: CanvasGradient;
+      overlay: CanvasGradient | null;
+    }
+  >
+> = {};
+let preloadPromise: Promise<void> | null = null;
 
-function getBackdropImage(theme: LevelConfig['theme']): HTMLImageElement | null {
-  if (typeof Image === 'undefined') return null;
-  let img = backdropCache[theme];
-  if (!img) {
-    img = new Image();
-    img.src = BACKDROP_URLS[theme];
-    backdropCache[theme] = img;
+function getGlowSprite(color: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  let c = glowSpriteCache[color];
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const gctx = c.getContext('2d');
+    if (gctx) {
+      const g = gctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+      g.addColorStop(0, color);
+      g.addColorStop(0.45, color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      gctx.fillStyle = g;
+      gctx.fillRect(0, 0, 64, 64);
+    }
+    glowSpriteCache[color] = c;
   }
-  return img.complete && img.naturalWidth > 0 ? img : null;
-}
-
-function getBossSprite(kind: BossEntity['kind']): HTMLImageElement | null {
-  if (typeof Image === 'undefined') return null;
-  let img = bossSpriteCache[kind];
-  if (!img) {
-    img = new Image();
-    img.src = BOSS_SPRITE_URLS[kind];
-    bossSpriteCache[kind] = img;
-  }
-  return img.complete && img.naturalWidth > 0 ? img : null;
+  return c;
 }
 
 function getBossFlashMask(
   kind: BossEntity['kind'],
   img: HTMLImageElement
 ): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
+  if (typeof document === 'undefined' || img.naturalWidth <= 0) return null;
   let c = bossFlashMaskCache[kind];
   if (!c) {
     c = document.createElement('canvas');
@@ -119,37 +132,223 @@ function getBossFlashMask(
   return c;
 }
 
+function getBackdropImage(theme: LevelConfig['theme']): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  let img = backdropCache[theme];
+  if (!img) {
+    img = new Image();
+    img.decoding = 'async';
+    img.src = BACKDROP_URLS[theme];
+    backdropCache[theme] = img;
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+function getBackdropTile(
+  theme: LevelConfig['theme'],
+  img: HTMLImageElement,
+  drawH: number
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || img.naturalWidth <= 0) return null;
+  const cached = backdropTileCache[theme];
+  if (cached && cached.height === drawH) return cached;
+
+  const drawW = Math.max(1, Math.round((img.naturalWidth / img.naturalHeight) * drawH));
+  // Bake a seamless mirrored pair (normal + flipped) once so parallax scroll uses 1-2 plain drawImage calls!
+  const c = document.createElement('canvas');
+  c.width = drawW * 2;
+  c.height = drawH;
+  const bctx = c.getContext('2d');
+  if (bctx) {
+    bctx.drawImage(img, 0, 0, drawW, drawH);
+    bctx.save();
+    bctx.translate(drawW * 2, 0);
+    bctx.scale(-1, 1);
+    bctx.drawImage(img, 0, 0, drawW, drawH);
+    bctx.restore();
+  }
+  backdropTileCache[theme] = c;
+  return c;
+}
+
+function getBossSprite(kind: BossEntity['kind']): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  let img = bossSpriteCache[kind];
+  if (!img) {
+    img = new Image();
+    img.decoding = 'async';
+    img.src = BOSS_SPRITE_URLS[kind];
+    bossSpriteCache[kind] = img;
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+/**
+ * Shared one-time preloader used by SplashScreen so all 5 map backdrops,
+ * all 5 Road Destroyer boss sprites, and flash masks stay cached for the whole session.
+ */
+export function preloadGameAssets(
+  onProgress?: (loaded: number, total: number) => void
+): Promise<void> {
+  if (preloadPromise) return preloadPromise;
+
+  const tasks: Array<{ kind: 'backdrop' | 'boss' | 'extra'; key: string; url: string }> = [
+    {
+      kind: 'extra',
+      key: 'title',
+      url: '/src/assets/images/arjawinangun_title_art_1796454628955.jpg',
+    },
+    ...(Object.entries(BACKDROP_URLS) as Array<[LevelConfig['theme'], string]>).map(
+      ([key, url]) => ({ kind: 'backdrop' as const, key, url })
+    ),
+    ...(Object.entries(BOSS_SPRITE_URLS) as Array<[BossEntity['kind'], string]>).map(
+      ([key, url]) => ({ kind: 'boss' as const, key, url })
+    ),
+  ];
+
+  // Warm up glow sprites immediately
+  ['#ffffff', '#fb923c', '#fde047', '#38bdf8', '#ef4444', '#2dd4bf', '#f97316', '#facc15'].forEach(
+    (c) => getGlowSprite(c)
+  );
+
+  let loaded = 0;
+  const total = tasks.length;
+  onProgress?.(0, total);
+
+  preloadPromise = Promise.all(
+    tasks.map(
+      (task) =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          img.decoding = 'async';
+          const finish = () => {
+            if (task.kind === 'backdrop') {
+              backdropCache[task.key as LevelConfig['theme']] = img;
+            } else if (task.kind === 'boss') {
+              const bossKind = task.key as BossEntity['kind'];
+              bossSpriteCache[bossKind] = img;
+              if (img.naturalWidth > 0) {
+                getBossFlashMask(bossKind, img);
+              }
+            }
+            loaded += 1;
+            onProgress?.(loaded, total);
+            resolve();
+          };
+          img.onload = finish;
+          img.onerror = finish;
+          img.src = task.url;
+        })
+    )
+  ).then(() => undefined);
+
+  return preloadPromise;
+}
+
+function getThemeGradients(
+  ctx: CanvasRenderingContext2D,
+  level: LevelConfig,
+  viewH: number
+) {
+  const key = `${level.theme}_${level.groundY}_${viewH}`;
+  let cached = themeGradCache[key];
+  if (cached) return cached;
+
+  const gY = level.groundY;
+  const sky = ctx.createLinearGradient(0, 0, 0, gY);
+  sky.addColorStop(0, level.skyTop);
+  sky.addColorStop(0.6, level.skyMid);
+  sky.addColorStop(1, level.skyHorizon);
+
+  const haze = ctx.createLinearGradient(0, gY - 260, 0, gY + 12);
+  if (level.theme === 'market') {
+    haze.addColorStop(0, 'rgba(28, 18, 16, 0.08)');
+    haze.addColorStop(0.65, 'rgba(120, 53, 15, 0.22)');
+    haze.addColorStop(1, 'rgba(28, 25, 23, 0.62)');
+  } else if (level.theme === 'harbor') {
+    haze.addColorStop(0, 'rgba(7, 20, 38, 0.12)');
+    haze.addColorStop(0.65, 'rgba(15, 42, 68, 0.28)');
+    haze.addColorStop(1, 'rgba(15, 23, 42, 0.68)');
+  } else if (level.theme === 'factory') {
+    haze.addColorStop(0, 'rgba(42, 18, 8, 0.10)');
+    haze.addColorStop(0.62, 'rgba(154, 52, 18, 0.26)');
+    haze.addColorStop(1, 'rgba(28, 16, 12, 0.72)');
+  } else if (level.theme === 'fortress') {
+    haze.addColorStop(0, 'rgba(15, 23, 42, 0.10)');
+    haze.addColorStop(0.62, 'rgba(30, 58, 138, 0.26)');
+    haze.addColorStop(1, 'rgba(12, 16, 36, 0.74)');
+  } else {
+    haze.addColorStop(0, 'rgba(18, 12, 24, 0.12)');
+    haze.addColorStop(0.65, 'rgba(41, 24, 34, 0.30)');
+    haze.addColorStop(1, 'rgba(24, 20, 26, 0.70)');
+  }
+
+  const road = ctx.createLinearGradient(0, gY, 0, viewH);
+  if (level.theme === 'market') {
+    road.addColorStop(0, '#3f3b37');
+    road.addColorStop(0.18, '#292524');
+    road.addColorStop(1, '#181615');
+  } else if (level.theme === 'harbor') {
+    road.addColorStop(0, '#334155');
+    road.addColorStop(0.16, '#1e293b');
+    road.addColorStop(1, '#0f172a');
+  } else if (level.theme === 'factory') {
+    road.addColorStop(0, '#44322a');
+    road.addColorStop(0.18, '#2b1e18');
+    road.addColorStop(1, '#17100d');
+  } else if (level.theme === 'fortress') {
+    road.addColorStop(0, '#273153');
+    road.addColorStop(0.18, '#17203d');
+    road.addColorStop(1, '#0b1024');
+  } else {
+    road.addColorStop(0, '#36333c');
+    road.addColorStop(0.18, '#201e26');
+    road.addColorStop(1, '#121016');
+  }
+
+  let overlay: CanvasGradient | null = null;
+  if (level.theme === 'factory') {
+    overlay = ctx.createLinearGradient(0, gY - 58, 0, gY + 6);
+    overlay.addColorStop(0, 'rgba(251, 146, 60, 0)');
+    overlay.addColorStop(1, 'rgba(194, 65, 12, 0.16)');
+  } else if (level.theme === 'harbor') {
+    overlay = ctx.createLinearGradient(0, gY - 45, 0, gY + 5);
+    overlay.addColorStop(0, 'rgba(148, 163, 184, 0)');
+    overlay.addColorStop(1, 'rgba(148, 163, 184, 0.12)');
+  }
+
+  cached = { sky, haze, road, overlay };
+  themeGradCache[key] = cached;
+  return cached;
+}
+
 export function renderGameWorld(
   ctx: CanvasRenderingContext2D,
   state: RenderWorldState
 ): void {
   const { viewW, viewH, cameraX, shakeX, shakeY, level, time } = state;
+  const grads = getThemeGradients(ctx, level, viewH);
 
   ctx.save();
-  ctx.clearRect(0, 0, viewW, viewH);
-
-  // Fallback sky gradient behind photorealistic map
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, level.groundY);
-  skyGrad.addColorStop(0, level.skyTop);
-  skyGrad.addColorStop(0.6, level.skyMid);
-  skyGrad.addColorStop(1, level.skyHorizon);
-  ctx.fillStyle = skyGrad;
+  // Opaque sky fill avoids needing clearRect on alpha:false canvas
+  ctx.fillStyle = grads.sky;
   ctx.fillRect(0, 0, viewW, viewH);
 
-  ctx.save();
-  ctx.translate(shakeX, shakeY);
+  if (shakeX !== 0 || shakeY !== 0) {
+    ctx.translate(shakeX, shakeY);
+  }
 
-  drawRealisticParallaxBackdrop(ctx, level, cameraX, viewW, time);
+  drawRealisticParallaxBackdrop(ctx, level, cameraX, viewW, time, grads.haze);
 
   // World-space transform
   ctx.save();
   ctx.translate(-cameraX, 0);
 
-  drawRealisticGround(ctx, level, cameraX, viewW, viewH, time, state.player);
+  drawRealisticGround(ctx, level, cameraX, viewW, viewH, time, state.player, grads.road);
   drawRealisticPlatforms(ctx, state.platforms, cameraX, viewW, level.groundY);
   drawHazards(ctx, state.hazards, level.groundY, time);
   drawCrates(ctx, state.crates, cameraX, viewW, level.groundY);
-  drawPickups(ctx, state.pickups, level.groundY, time);
+  drawPickups(ctx, state.pickups, cameraX, viewW, level.groundY, time);
 
   if (state.boss) {
     drawRealisticBoss(ctx, state.boss, level.groundY, time);
@@ -163,16 +362,15 @@ export function renderGameWorld(
   }
 
   drawRealisticPlayer(ctx, state.player, level.groundY, time);
-  drawProjectiles(ctx, state.projectiles, time);
+  drawProjectiles(ctx, state.projectiles, cameraX, viewW, time);
   drawParticles(ctx, state.particles);
   drawFloatingTexts(ctx, state.floatingTexts);
 
   ctx.restore(); // end world transform
 
   // Atmospheric foreground weather/dust/light shafts
-  drawAtmosphericOverlay(ctx, level, cameraX, viewW, viewH, time);
+  drawAtmosphericOverlay(ctx, level, cameraX, viewW, viewH, time, grads.overlay);
 
-  ctx.restore(); // end shake
   ctx.restore();
 }
 
@@ -181,56 +379,27 @@ function drawRealisticParallaxBackdrop(
   level: LevelConfig,
   cameraX: number,
   viewW: number,
-  time: number
+  time: number,
+  hazeGrad: CanvasGradient
 ): void {
   const gY = level.groundY;
   const img = getBackdropImage(level.theme);
 
   if (img) {
-    // Seamless horizontally-mirrored parallax panorama
+    // Draw from cached seamless mirrored-pair canvas (zero per-tile save/restore/scale!)
     const drawH = gY + 18;
-    const drawW = Math.round((img.naturalWidth / img.naturalHeight) * drawH);
-    const scrollX = cameraX * 0.22;
-    const startTile = Math.floor(scrollX / drawW) - 1;
-    const endTile = Math.ceil((scrollX + viewW) / drawW) + 1;
-
-    for (let i = startTile; i <= endTile; i++) {
-      const dx = i * drawW - scrollX;
-      ctx.save();
-      if (Math.abs(i) % 2 === 1) {
-        ctx.translate(dx + drawW, 0);
-        ctx.scale(-1, 1);
-        ctx.drawImage(img, 0, 0, drawW + 1, drawH);
-      } else {
-        ctx.drawImage(img, dx, 0, drawW + 1, drawH);
+    const tile = getBackdropTile(level.theme, img, drawH);
+    if (tile) {
+      const pairW = tile.width;
+      const scrollX = ((cameraX * 0.22) % pairW + pairW) % pairW;
+      let dx = -scrollX;
+      while (dx < viewW) {
+        ctx.drawImage(tile, dx, 0);
+        dx += pairW;
       }
-      ctx.restore();
     }
 
-    // Subtle atmospheric haze near the horizon for foreground figure-ground separation
-    const haze = ctx.createLinearGradient(0, gY - 260, 0, gY + 12);
-    if (level.theme === 'market') {
-      haze.addColorStop(0, 'rgba(28, 18, 16, 0.08)');
-      haze.addColorStop(0.65, 'rgba(120, 53, 15, 0.22)');
-      haze.addColorStop(1, 'rgba(28, 25, 23, 0.62)');
-    } else if (level.theme === 'harbor') {
-      haze.addColorStop(0, 'rgba(7, 20, 38, 0.12)');
-      haze.addColorStop(0.65, 'rgba(15, 42, 68, 0.28)');
-      haze.addColorStop(1, 'rgba(15, 23, 42, 0.68)');
-    } else if (level.theme === 'factory') {
-      haze.addColorStop(0, 'rgba(42, 18, 8, 0.10)');
-      haze.addColorStop(0.62, 'rgba(154, 52, 18, 0.26)');
-      haze.addColorStop(1, 'rgba(28, 16, 12, 0.72)');
-    } else if (level.theme === 'fortress') {
-      haze.addColorStop(0, 'rgba(15, 23, 42, 0.10)');
-      haze.addColorStop(0.62, 'rgba(30, 58, 138, 0.26)');
-      haze.addColorStop(1, 'rgba(12, 16, 36, 0.74)');
-    } else {
-      haze.addColorStop(0, 'rgba(18, 12, 24, 0.12)');
-      haze.addColorStop(0.65, 'rgba(41, 24, 34, 0.30)');
-      haze.addColorStop(1, 'rgba(24, 20, 26, 0.70)');
-    }
-    ctx.fillStyle = haze;
+    ctx.fillStyle = hazeGrad;
     ctx.fillRect(0, gY - 260, viewW, 272);
   }
 
@@ -238,6 +407,23 @@ function drawRealisticParallaxBackdrop(
   const poleStep = 380;
   const pStart = Math.floor((cameraX * 0.55) / poleStep) - 1;
   const pEnd = pStart + Math.ceil(viewW / poleStep) + 2;
+  const bulbHex =
+    level.theme === 'harbor'
+      ? '#bae6fd'
+      : level.theme === 'fortress'
+      ? '#38bdf8'
+      : level.theme === 'factory'
+      ? '#fb923c'
+      : '#fdba74';
+  const bulbFill =
+    level.theme === 'harbor'
+      ? '#e0f2fe'
+      : level.theme === 'fortress'
+      ? '#38bdf8'
+      : level.theme === 'factory'
+      ? '#fb923c'
+      : '#fef08a';
+  const coneSprite = getGlowSprite(bulbHex);
 
   for (let i = pStart; i <= pEnd; i++) {
     const px = i * poleStep - cameraX * 0.55;
@@ -254,42 +440,15 @@ function drawRealisticParallaxBackdrop(
     ctx.quadraticCurveTo(px + 26, gY - 220, px + 42, gY - 208);
     ctx.stroke();
 
-    // Lamp glow cone
-    const flicker = 0.88 + Math.sin(time * 9 + i * 2) * 0.06;
-    const cone = ctx.createRadialGradient(
-      px + 42,
-      gY - 204,
-      3,
-      px + 42,
-      gY - 120,
-      145
-    );
-    const bulbColor =
-      level.theme === 'harbor'
-        ? `rgba(186, 230, 253, ${0.22 * flicker})`
-        : level.theme === 'fortress'
-        ? `rgba(56, 189, 248, ${0.28 * flicker})`
-        : level.theme === 'factory'
-        ? `rgba(251, 146, 60, ${0.28 * flicker})`
-        : `rgba(253, 186, 116, ${0.24 * flicker})`;
-    cone.addColorStop(0, bulbColor);
-    cone.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = cone;
-    ctx.beginPath();
-    ctx.moveTo(px + 34, gY - 206);
-    ctx.lineTo(px + 125, gY);
-    ctx.lineTo(px - 40, gY);
-    ctx.closePath();
-    ctx.fill();
+    // Pre-baked radial glow sprite instead of allocating createRadialGradient every frame!
+    if (coneSprite) {
+      const flicker = 0.22 + Math.sin(time * 9 + i * 2) * 0.025;
+      ctx.globalAlpha = flicker;
+      ctx.drawImage(coneSprite, px - 58, gY - 252, 200, 220);
+      ctx.globalAlpha = 1;
+    }
 
-    ctx.fillStyle =
-      level.theme === 'harbor'
-        ? '#e0f2fe'
-        : level.theme === 'fortress'
-        ? '#38bdf8'
-        : level.theme === 'factory'
-        ? '#fb923c'
-        : '#fef08a';
+    ctx.fillStyle = bulbFill;
     ctx.beginPath();
     ctx.ellipse(px + 42, gY - 205, 5, 3, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -315,72 +474,60 @@ function drawAtmosphericOverlay(
   cameraX: number,
   viewW: number,
   viewH: number,
-  time: number
+  time: number,
+  overlayGrad: CanvasGradient | null
 ): void {
   if (level.theme === 'mountain') {
-    // Subtle diagonal storm rain
+    // Batched diagonal storm rain (single stroke call!)
     ctx.strokeStyle = 'rgba(203, 213, 225, 0.16)';
     ctx.lineWidth = 1;
-    for (let r = 0; r < 42; r++) {
+    ctx.beginPath();
+    for (let r = 0; r < 34; r++) {
       const rx = ((r * 137 + time * 420 - cameraX * 0.4) % (viewW + 120)) - 60;
-      const ry = ((r * 89 + time * 880) % viewH);
-      ctx.beginPath();
+      const ry = (r * 89 + time * 880) % viewH;
       ctx.moveTo(rx, ry);
       ctx.lineTo(rx - 10, ry + 26);
-      ctx.stroke();
     }
+    ctx.stroke();
   } else if (level.theme === 'market') {
     // Warm sunlit dust motes
     ctx.fillStyle = 'rgba(254, 240, 138, 0.25)';
-    for (let m = 0; m < 18; m++) {
+    for (let m = 0; m < 14; m++) {
       const mx = ((m * 193 - cameraX * 0.25 + time * 24) % viewW + viewW) % viewW;
       const my = 120 + ((m * 71 + Math.sin(time + m) * 20) % 440);
-      ctx.beginPath();
-      ctx.arc(mx, my, 1.5 + (m % 2), 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(mx, my, 2.5, 2.5);
     }
   } else if (level.theme === 'factory') {
-    // Rising copper boiler embers + warm steam band
-    const steam = ctx.createLinearGradient(0, level.groundY - 58, 0, level.groundY + 6);
-    steam.addColorStop(0, 'rgba(251, 146, 60, 0)');
-    steam.addColorStop(1, 'rgba(194, 65, 12, 0.16)');
-    ctx.fillStyle = steam;
-    ctx.fillRect(0, level.groundY - 58, viewW, 64);
-
-    for (let e = 0; e < 26; e++) {
+    if (overlayGrad) {
+      ctx.fillStyle = overlayGrad;
+      ctx.fillRect(0, level.groundY - 58, viewW, 64);
+    }
+    for (let e = 0; e < 20; e++) {
       const ex = ((e * 149 - cameraX * 0.35 + Math.sin(time * 2.2 + e) * 26) % viewW + viewW) % viewW;
       const ey = viewH - ((e * 67 + time * (52 + (e % 4) * 16)) % viewH);
       ctx.fillStyle = e % 2 === 0 ? 'rgba(253, 186, 116, 0.52)' : 'rgba(249, 115, 22, 0.45)';
-      ctx.beginPath();
-      ctx.arc(ex, ey, 1.6 + (e % 3) * 0.7, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(ex, ey, 3, 3);
     }
   } else if (level.theme === 'fortress') {
-    // Diagonal twilight storm rain + glowing cyan sky motes
+    // Batched diagonal twilight storm rain (single stroke call!)
     ctx.strokeStyle = 'rgba(125, 211, 252, 0.18)';
     ctx.lineWidth = 1.2;
-    for (let r = 0; r < 52; r++) {
+    ctx.beginPath();
+    for (let r = 0; r < 40; r++) {
       const rx = ((r * 127 + time * 480 - cameraX * 0.45) % (viewW + 140)) - 70;
       const ry = (r * 83 + time * 980) % viewH;
-      ctx.beginPath();
       ctx.moveTo(rx, ry);
       ctx.lineTo(rx - 14, ry + 30);
-      ctx.stroke();
     }
-    for (let s = 0; s < 20; s++) {
+    ctx.stroke();
+    for (let s = 0; s < 16; s++) {
       const sx = ((s * 179 - cameraX * 0.3 + time * 30) % viewW + viewW) % viewW;
       const sy = 90 + ((s * 97 + Math.sin(time * 2.5 + s) * 28) % (level.groundY - 120));
       ctx.fillStyle = s % 3 === 0 ? 'rgba(244, 63, 94, 0.38)' : 'rgba(56, 189, 248, 0.46)';
-      ctx.beginPath();
-      ctx.arc(sx, sy, 2 + (s % 2) * 0.9, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(sx, sy, 3.5, 3.5);
     }
-  } else {
-    // Coastal mist band near dock surface
-    const mist = ctx.createLinearGradient(0, level.groundY - 45, 0, level.groundY + 5);
-    mist.addColorStop(0, 'rgba(148, 163, 184, 0)');
-    mist.addColorStop(1, 'rgba(148, 163, 184, 0.12)');
-    ctx.fillStyle = mist;
+  } else if (overlayGrad) {
+    ctx.fillStyle = overlayGrad;
     ctx.fillRect(0, level.groundY - 45, viewW, 50);
   }
 }
@@ -392,34 +539,12 @@ function drawRealisticGround(
   viewW: number,
   viewH: number,
   time: number,
-  player: PlayerRenderState
+  player: PlayerRenderState,
+  roadGrad: CanvasGradient
 ): void {
   const gY = level.groundY;
   const roadH = viewH - gY + 40;
 
-  // Multi-tone asphalt / concrete surface gradient
-  const roadGrad = ctx.createLinearGradient(0, gY, 0, viewH);
-  if (level.theme === 'market') {
-    roadGrad.addColorStop(0, '#3f3b37');
-    roadGrad.addColorStop(0.18, '#292524');
-    roadGrad.addColorStop(1, '#181615');
-  } else if (level.theme === 'harbor') {
-    roadGrad.addColorStop(0, '#334155');
-    roadGrad.addColorStop(0.16, '#1e293b');
-    roadGrad.addColorStop(1, '#0f172a');
-  } else if (level.theme === 'factory') {
-    roadGrad.addColorStop(0, '#44322a');
-    roadGrad.addColorStop(0.18, '#2b1e18');
-    roadGrad.addColorStop(1, '#17100d');
-  } else if (level.theme === 'fortress') {
-    roadGrad.addColorStop(0, '#273153');
-    roadGrad.addColorStop(0.18, '#17203d');
-    roadGrad.addColorStop(1, '#0b1024');
-  } else {
-    roadGrad.addColorStop(0, '#36333c');
-    roadGrad.addColorStop(0.18, '#201e26');
-    roadGrad.addColorStop(1, '#121016');
-  }
   ctx.fillStyle = roadGrad;
   ctx.fillRect(cameraX - 40, gY, viewW + 80, roadH);
 
@@ -513,16 +638,15 @@ function drawRealisticGround(
     }
   }
 
-  // Dynamic Muzzle Flash Ground Light Pool
+  // Dynamic Muzzle Flash Ground Light Pool (pre-baked glow sprite)
   if (player.muzzleTimer > 0) {
-    const gx = player.x + player.w / 2 + player.facing * 26;
-    const glow = ctx.createRadialGradient(gx, gY + 6, 4, gx, gY + 6, 95);
-    glow.addColorStop(0, 'rgba(253, 224, 71, 0.38)');
-    glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.ellipse(gx, gY + 10, 95, 24, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const glowSprite = getGlowSprite('#fde047');
+    if (glowSprite) {
+      const gx = player.x + player.w / 2 + player.facing * 26;
+      ctx.globalAlpha = 0.36;
+      ctx.drawImage(glowSprite, gx - 88, gY - 14, 176, 48);
+      ctx.globalAlpha = 1;
+    }
   }
 
   // Boss arena barricade hazard pylon
@@ -562,27 +686,22 @@ function drawRealisticPlatforms(
     if (p.x + p.w < cameraX - 80 || p.x > cameraX + viewW + 80) continue;
 
     if (p.style === 'awning') {
-      // Steel/Timber support posts with concrete footings
+      // Steel/Timber support posts with concrete footings (flat crisp bevel, zero gradient alloc!)
       for (const postX of [p.x + 12, p.x + p.w - 20]) {
         const postH = groundY - (p.y + 14);
-        const postGrad = ctx.createLinearGradient(postX, 0, postX + 8, 0);
-        postGrad.addColorStop(0, '#44403c');
-        postGrad.addColorStop(0.5, '#78716c');
-        postGrad.addColorStop(1, '#292524');
-        ctx.fillStyle = postGrad;
+        ctx.fillStyle = '#44403c';
         ctx.fillRect(postX, p.y + 14, 8, postH);
-        // Base flange
+        ctx.fillStyle = '#78716c';
+        ctx.fillRect(postX + 2, p.y + 14, 3, postH);
         ctx.fillStyle = '#1c1917';
         ctx.fillRect(postX - 3, groundY - 6, 14, 6);
       }
 
       // Corrugated metal & striped fabric canopy
-      const roofGrad = ctx.createLinearGradient(0, p.y, 0, p.y + 20);
-      roofGrad.addColorStop(0, p.color || '#b91c1c');
-      roofGrad.addColorStop(0.7, '#7f1d1d');
-      roofGrad.addColorStop(1, '#292524');
-      ctx.fillStyle = roofGrad;
-      ctx.fillRect(p.x, p.y, p.w, 18);
+      ctx.fillStyle = p.color || '#b91c1c';
+      ctx.fillRect(p.x, p.y, p.w, 12);
+      ctx.fillStyle = '#292524';
+      ctx.fillRect(p.x, p.y + 12, p.w, 6);
 
       // Corrugated ribs & weathered highlights
       for (let sx = 0; sx < p.w; sx += 16) {
@@ -598,12 +717,10 @@ function drawRealisticPlatforms(
       ctx.fillRect(p.x, p.y + 16, p.w, 5);
     } else if (p.style === 'container') {
       const base = p.color || '#0369a1';
-      const cGrad = ctx.createLinearGradient(0, p.y, 0, p.y + 46);
-      cGrad.addColorStop(0, base);
-      cGrad.addColorStop(0.2, base);
-      cGrad.addColorStop(1, '#0f172a');
-      ctx.fillStyle = cGrad;
-      ctx.fillRect(p.x, p.y, p.w, 46);
+      ctx.fillStyle = base;
+      ctx.fillRect(p.x, p.y, p.w, 30);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(p.x, p.y + 30, p.w, 16);
 
       // Top highlight rim
       ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
@@ -625,21 +742,16 @@ function drawRealisticPlatforms(
       ctx.fillRect(p.x + p.w - 10, p.y + 36, 10, 10);
     } else {
       // Steel Truss Bridge / Timber Dock
-      const bGrad = ctx.createLinearGradient(0, p.y, 0, p.y + 22);
-      bGrad.addColorStop(0, '#64748b');
-      bGrad.addColorStop(0.3, p.color || '#475569');
-      bGrad.addColorStop(1, '#1e293b');
-      ctx.fillStyle = bGrad;
-      ctx.fillRect(p.x, p.y, p.w, 22);
+      ctx.fillStyle = p.color || '#475569';
+      ctx.fillRect(p.x, p.y, p.w, 14);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(p.x, p.y + 14, p.w, 8);
 
-      // Top plate highlight & rivets
       ctx.fillStyle = '#cbd5e1';
       ctx.fillRect(p.x, p.y, p.w, 3);
       ctx.fillStyle = '#0f172a';
       for (let bx = p.x + 12; bx < p.x + p.w - 10; bx += 24) {
-        ctx.beginPath();
-        ctx.arc(bx, p.y + 11, 2.2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(bx - 2, p.y + 9, 4, 4);
       }
     }
   }
@@ -656,31 +768,27 @@ function drawCrates(
     if (c.x + c.w < cameraX - 50 || c.x > cameraX + viewW + 50) continue;
     drawContactShadow(ctx, c.x + c.w / 2, c.y + c.h, groundY, 22);
 
-    ctx.save();
     if (c.flashTimer > 0) {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(c.x, c.y, c.w, c.h);
-      ctx.restore();
       continue;
     }
 
     if (c.variant === 'steel') {
-      const grad = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
-      grad.addColorStop(0, '#475569');
-      grad.addColorStop(1, '#1e293b');
-      ctx.fillStyle = grad;
-      ctx.fillRect(c.x, c.y, c.w, c.h);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(c.x, c.y, c.w, c.h * 0.55);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(c.x, c.y + c.h * 0.55, c.w, c.h * 0.45);
       ctx.strokeStyle = '#94a3b8';
       ctx.lineWidth = 2;
       ctx.strokeRect(c.x + 1, c.y + 1, c.w - 2, c.h - 2);
       ctx.fillStyle = '#f59e0b';
       ctx.fillRect(c.x + 6, c.y + c.h / 2 - 4, c.w - 12, 8);
     } else if (c.variant === 'basket') {
-      const grad = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
-      grad.addColorStop(0, '#d97706');
-      grad.addColorStop(1, '#78350f');
-      ctx.fillStyle = grad;
-      ctx.fillRect(c.x, c.y, c.w, c.h);
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(c.x, c.y, c.w, c.h * 0.55);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(c.x, c.y + c.h * 0.55, c.w, c.h * 0.45);
       ctx.strokeStyle = '#fef3c7';
       ctx.lineWidth = 1.5;
       for (let wy = c.y + 9; wy < c.y + c.h; wy += 9) {
@@ -694,11 +802,10 @@ function drawCrates(
       ctx.arc(c.x + c.w / 2, c.y + c.h / 2, 7, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      const grad = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
-      grad.addColorStop(0, '#b45309');
-      grad.addColorStop(1, '#582909');
-      ctx.fillStyle = grad;
-      ctx.fillRect(c.x, c.y, c.w, c.h);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(c.x, c.y, c.w, c.h * 0.55);
+      ctx.fillStyle = '#582909';
+      ctx.fillRect(c.x, c.y + c.h * 0.55, c.w, c.h * 0.45);
       ctx.strokeStyle = '#291505';
       ctx.lineWidth = 2;
       ctx.strokeRect(c.x + 1, c.y + 1, c.w - 2, c.h - 2);
@@ -709,17 +816,21 @@ function drawCrates(
       ctx.lineTo(c.x + 3, c.y + c.h - 3);
       ctx.stroke();
     }
-    ctx.restore();
   }
 }
 
 function drawPickups(
   ctx: CanvasRenderingContext2D,
   pickups: Pickup[],
+  cameraX: number,
+  viewW: number,
   groundY: number,
   time: number
 ): void {
+  const haloSprite = getGlowSprite('#fde047');
+
   for (const p of pickups) {
+    if (p.x + p.w < cameraX - 80 || p.x > cameraX + viewW + 80) continue;
     drawContactShadow(ctx, p.x + p.w / 2, p.y + p.h, groundY, 15);
 
     const bob = Math.sin(time * 5 + p.bobPhase) * 4;
@@ -738,23 +849,18 @@ function drawPickups(
       ctx.lineTo(cx + 6, cy - 10);
       ctx.stroke();
 
-      const chuteGrad = ctx.createLinearGradient(cx - 20, cy - 56, cx + 20, cy - 36);
-      chuteGrad.addColorStop(0, '#fb923c');
-      chuteGrad.addColorStop(1, '#c2410c');
-      ctx.fillStyle = chuteGrad;
+      ctx.fillStyle = '#fb923c';
       ctx.beginPath();
       ctx.arc(cx, cy - 36, 20, Math.PI, 0);
       ctx.closePath();
       ctx.fill();
     }
 
-    const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, 22);
-    halo.addColorStop(0, 'rgba(253, 224, 71, 0.35)');
-    halo.addColorStop(1, 'rgba(253, 224, 71, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 22, 0, Math.PI * 2);
-    ctx.fill();
+    if (haloSprite) {
+      ctx.globalAlpha = 0.34;
+      ctx.drawImage(haloSprite, cx - 22, cy - 22, 44, 44);
+      ctx.globalAlpha = 1;
+    }
 
     switch (p.kind) {
       case 'ammo_semangka': {
@@ -1983,8 +2089,8 @@ function drawRealisticEnemy(
       const hover = Math.sin(time * 12 + e.id) * 4.5;
       ctx.translate(0, hover);
 
-      // Layered anime thruster flames (orange -> yellow -> white!)
-      const fl = Math.random() * 10;
+      // Layered anime thruster flames (deterministic sin flicker, zero Math.random in render!)
+      const fl = 4 + Math.sin(time * 42 + e.id * 3) * 4.5;
       ctx.fillStyle = '#f97316';
       ctx.beginPath();
       ctx.moveTo(-18, -19);
@@ -2142,21 +2248,14 @@ function drawRealisticBoss(
     ctx.fill();
   }
 
-  // Phase 2 subtle crimson/amber engine heat glow behind vehicle
+  // Phase 2 subtle crimson/amber engine heat glow behind vehicle (pre-baked sprite!)
   if (b.phase === 2) {
-    const pulse = 0.24 + Math.sin(time * 10) * 0.1;
-    const heat = ctx.createRadialGradient(
-      b.w * 0.5,
-      b.h * 0.55,
-      20,
-      b.w * 0.5,
-      b.h * 0.55,
-      b.w * 0.58
-    );
-    heat.addColorStop(0, `rgba(239, 68, 68, ${pulse})`);
-    heat.addColorStop(1, 'rgba(239, 68, 68, 0)');
-    ctx.fillStyle = heat;
-    ctx.fillRect(-30, -24, b.w + 60, b.h + 36);
+    const heatSprite = getGlowSprite('#ef4444');
+    if (heatSprite) {
+      ctx.globalAlpha = 0.24 + Math.sin(time * 10) * 0.08;
+      ctx.drawImage(heatSprite, -24, -18, b.w + 48, b.h + 32);
+      ctx.globalAlpha = 1;
+    }
   }
 
   // Slight tilt when ram-charging forward
@@ -2232,41 +2331,31 @@ function drawRealisticBoss(
     ctx.restore();
   }
 
-  // Weapon muzzle charge telegraph & gunfire flash aligned to exact barrel tip!
+  // Weapon muzzle charge telegraph & gunfire flash aligned to exact barrel tip! (pre-baked glow sprite)
   const muzzleX = b.w * meta.mx;
   const muzzleY = b.h * meta.my;
   if (b.state === 'telegraph_primary' || b.state === 'telegraph_special') {
-    const pulse = 1 + Math.sin(time * 36) * 0.28;
-    const rad = (b.state === 'telegraph_special' ? 24 : 16) * pulse;
-    const g = ctx.createRadialGradient(muzzleX, muzzleY, 2, muzzleX, muzzleY, rad);
-    g.addColorStop(0, '#ffffff');
-    g.addColorStop(0.45, meta.glowColor);
-    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(muzzleX, muzzleY, rad, 0, Math.PI * 2);
-    ctx.fill();
+    const gSprite = getGlowSprite(meta.glowColor);
+    if (gSprite) {
+      const pulse = 1 + Math.sin(time * 36) * 0.22;
+      const rad = (b.state === 'telegraph_special' ? 28 : 20) * pulse;
+      ctx.drawImage(gSprite, muzzleX - rad, muzzleY - rad, rad * 2, rad * 2);
+    }
   }
 
   // Active cannon laser beam firing straight across the arena from the turret barrel!
   if (b.beamActive) {
     const localBeamY = b.beamY - (b.y + rumble);
     const beamColor = b.phase === 2 ? 'rgba(244, 63, 94, 0.90)' : 'rgba(56, 189, 248, 0.90)';
-    // Vertical beam feeder flare from turret muzzle
     ctx.fillStyle = beamColor;
     ctx.fillRect(muzzleX - 1020, localBeamY - 22, 1020, 44);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(muzzleX - 1020, localBeamY - 9, 1020, 18);
 
-    // Muzzle blast ring at cannon tip
-    const flare = ctx.createRadialGradient(muzzleX, localBeamY, 4, muzzleX, localBeamY, 44);
-    flare.addColorStop(0, '#ffffff');
-    flare.addColorStop(0.45, meta.glowColor);
-    flare.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = flare;
-    ctx.beginPath();
-    ctx.arc(muzzleX, localBeamY, 44, 0, Math.PI * 2);
-    ctx.fill();
+    const flareSprite = getGlowSprite(meta.glowColor);
+    if (flareSprite) {
+      ctx.drawImage(flareSprite, muzzleX - 44, localBeamY - 44, 88, 88);
+    }
   }
 
   // Headlight / aggressive visor glint for phase intensity
@@ -2300,9 +2389,12 @@ function drawHazards(
 function drawProjectiles(
   ctx: CanvasRenderingContext2D,
   projectiles: Projectile[],
+  cameraX: number,
+  viewW: number,
   time: number
 ): void {
   for (const pr of projectiles) {
+    if (pr.x < cameraX - 60 || pr.x > cameraX + viewW + 60) continue;
     ctx.save();
     ctx.translate(pr.x, pr.y);
     ctx.rotate(pr.angle);

@@ -2,6 +2,8 @@ class ArcadeAudioSynth {
   private ctx: AudioContext | null = null;
   private muted = false;
   private noiseBuffer: AudioBuffer | null = null;
+  private lastShootTime = 0;
+  private lastHitTime = 0;
 
   public isMuted(): boolean {
     return this.muted;
@@ -19,27 +21,31 @@ class ArcadeAudioSynth {
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
     if (typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
-    }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    if (!this.noiseBuffer && this.ctx) {
-      const len = this.ctx.sampleRate * 0.5;
-      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) {
-        data[i] = Math.random() * 2 - 1;
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
       }
-      this.noiseBuffer = buf;
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (!this.noiseBuffer && this.ctx) {
+        const len = Math.floor(this.ctx.sampleRate * 0.5);
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        this.noiseBuffer = buf;
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    return this.ctx;
   }
 
   private playTone(
@@ -53,23 +59,31 @@ class ArcadeAudioSynth {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const now = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(Math.max(30, freqStart), now);
-    osc.frequency.exponentialRampToValueAtTime(
-      Math.max(30, freqEnd),
-      now + duration
-    );
+    try {
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(30, freqStart), now);
+      osc.frequency.exponentialRampToValueAtTime(
+        Math.max(30, freqEnd),
+        now + duration
+      );
 
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + duration + 0.01);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch {
+      // Ignore transient audio voice limits
+    }
   }
 
   private playNoise(
@@ -81,26 +95,38 @@ class ArcadeAudioSynth {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
 
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
+    try {
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = filterType;
-    filter.frequency.setValueAtTime(filterFreq, now);
+      const filter = ctx.createBiquadFilter();
+      filter.type = filterType;
+      filter.frequency.setValueAtTime(filterFreq, now);
 
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(now);
-    src.stop(now + duration + 0.01);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.onended = () => {
+        src.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
+      src.start(now);
+      src.stop(now + duration + 0.02);
+    } catch {
+      // Ignore transient audio voice limits
+    }
   }
 
   public shootJeruk(): void {
+    const now = performance.now();
+    if (now - this.lastShootTime < 55) return;
+    this.lastShootTime = now;
     this.playTone(540, 175, 0.065, 'triangle', 0.048);
     this.playNoise(0.038, 2200, 0.03, 'bandpass');
   }
@@ -143,6 +169,9 @@ class ArcadeAudioSynth {
   }
 
   public hitEnemy(): void {
+    const now = performance.now();
+    if (now - this.lastHitTime < 50) return;
+    this.lastHitTime = now;
     this.playTone(310, 140, 0.05, 'square', 0.05);
   }
 

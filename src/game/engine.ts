@@ -24,6 +24,9 @@ const GRAVITY = 1800;
 const JUMP_VEL = -750;
 const PLAYER_SPEED = 310;
 const HIGH_SCORE_KEY = 'arjawinangun_delivery_highscore_v1';
+const MAX_PARTICLES = 120;
+const MAX_PROJECTILES = 90;
+const MAX_FLOATING_TEXTS = 24;
 
 export class ArjawinangunEngine {
   private canvas: HTMLCanvasElement;
@@ -193,11 +196,8 @@ export class ArjawinangunEngine {
     const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(320, rect.width || window.innerWidth);
     const h = Math.max(200, rect.height || window.innerHeight);
-    const isCoarse =
-      typeof window !== 'undefined' &&
-      (window.matchMedia('(pointer: coarse)').matches || w < 1024);
-    const maxDpr = isCoarse ? 1.5 : 2;
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    // Cap DPR at 1.5 universally to guarantee smooth 60 FPS on phones & high-DPI browsers
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
     this.viewH = 720;
     this.viewW = Math.max(920, Math.min(1920, Math.round((w / h) * 720)));
@@ -209,7 +209,9 @@ export class ArjawinangunEngine {
       this.canvas.height = nextH;
     }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.render();
+    if (this.level && this.rafId !== null) {
+      this.render();
+    }
   }
 
   private handleBlur = (): void => {
@@ -534,9 +536,6 @@ export class ArjawinangunEngine {
     this.updatePickups(dt);
     this.updateCrates(dt);
     this.updateParticles(dt);
-    if (this.particles.length > 140) {
-      this.particles.splice(0, this.particles.length - 140);
-    }
     this.updateFloatingTexts(dt);
 
     if (this.comboTimer > 0) {
@@ -900,6 +899,19 @@ export class ArjawinangunEngine {
   private spawnProjectile(
     cfg: Omit<Projectile, 'id' | 'maxLife' | 'hitIds'>
   ): void {
+    if (this.projectiles.length >= MAX_PROJECTILES) {
+      // Evict the oldest expendable projectile instead of letting the array grow unbounded.
+      const dropIdx = this.projectiles.findIndex(
+        (p) => p.kind !== 'durian' && p.kind !== 'boss_orb'
+      );
+      if (dropIdx >= 0) {
+        const last = this.projectiles.length - 1;
+        this.projectiles[dropIdx] = this.projectiles[last];
+        this.projectiles.pop();
+      } else {
+        return;
+      }
+    }
     this.projectiles.push({
       ...cfg,
       id: this.nextId++,
@@ -1054,6 +1066,11 @@ export class ArjawinangunEngine {
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+      // Prevent memory/CPU leak: cull enemies left far behind camera on wide maps
+      if (!this.bossLocked && e.x + e.w < this.cameraX - 420) {
+        this.enemies.splice(i, 1);
+        continue;
+      }
       e.animTime += dt;
       if (e.flashTimer > 0) e.flashTimer -= dt;
 
@@ -1332,7 +1349,11 @@ export class ArjawinangunEngine {
     }
 
     // Smoke damage indicator when low HP
-    if (b.hp < b.maxHp * 0.5 && Math.random() < 0.25) {
+    if (
+      b.hp < b.maxHp * 0.5 &&
+      this.particles.length < MAX_PARTICLES &&
+      Math.random() < 0.25
+    ) {
       this.particles.push({
         x: b.x + Math.random() * b.w,
         y: b.y + Math.random() * (b.h * 0.6),
@@ -1787,7 +1808,9 @@ export class ArjawinangunEngine {
       if (
         pr.life <= 0 ||
         pr.x < this.cameraX - 180 ||
-        pr.x > this.cameraX + this.viewW + 180
+        pr.x > this.cameraX + this.viewW + 180 ||
+        pr.y < -280 ||
+        pr.y > this.viewH + 280
       ) {
         if (pr.kind === 'durian') {
           this.detonateProjectile(pr);
@@ -1943,20 +1966,22 @@ export class ArjawinangunEngine {
       this.hitstopTimer = 0.05;
       this.addShake(11, 0.28);
       this.spawnBurst(pr.x, pr.y, '#a3e635', 22, 290);
-      this.particles.push({
-        x: pr.x,
-        y: pr.y,
-        vx: 0,
-        vy: 0,
-        size: 46,
-        color: '#bef264',
-        life: 0.3,
-        maxLife: 0.3,
-        gravity: 0,
-        shape: 'ring',
-        angle: 0,
-        spin: 0,
-      });
+      if (this.particles.length < MAX_PARTICLES) {
+        this.particles.push({
+          x: pr.x,
+          y: pr.y,
+          vx: 0,
+          vy: 0,
+          size: 46,
+          color: '#bef264',
+          life: 0.3,
+          maxLife: 0.3,
+          gravity: 0,
+          shape: 'ring',
+          angle: 0,
+          spin: 0,
+        });
+      }
 
       // Spawn 6 flying durian spike bolts
       for (let k = 0; k < 6; k++) {
@@ -2234,7 +2259,7 @@ export class ArjawinangunEngine {
         continue;
       }
 
-      if (pk.life <= 0) {
+      if (pk.life <= 0 || pk.x + pk.w < this.cameraX - 320) {
         this.pickups.splice(i, 1);
       }
     }
@@ -2291,8 +2316,10 @@ export class ArjawinangunEngine {
     count: number,
     speed: number
   ): void {
-    for (let i = 0; i < count; i++) {
-      if (this.particles.length > 260) this.particles.shift();
+    const remaining = MAX_PARTICLES - this.particles.length;
+    if (remaining <= 0) return;
+    const n = Math.min(count, remaining);
+    for (let i = 0; i < n; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = (0.35 + Math.random() * 0.75) * speed;
       this.particles.push({
@@ -2313,16 +2340,20 @@ export class ArjawinangunEngine {
   }
 
   private updateParticles(dt: number): void {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const pt = this.particles[i];
+    const arr = this.particles;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const pt = arr[i];
       pt.life -= dt;
+      if (pt.life <= 0) {
+        // O(1) swap-and-pop removal avoids array shift overhead
+        arr[i] = arr[arr.length - 1];
+        arr.pop();
+        continue;
+      }
       pt.vy += pt.gravity * dt;
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
       pt.angle += pt.spin * dt;
-      if (pt.life <= 0) {
-        this.particles.splice(i, 1);
-      }
     }
   }
 
@@ -2333,6 +2364,9 @@ export class ArjawinangunEngine {
     color: string,
     scale: number
   ): void {
+    if (this.floatingTexts.length >= MAX_FLOATING_TEXTS) {
+      this.floatingTexts.shift();
+    }
     this.floatingTexts.push({
       x,
       y,
@@ -2346,13 +2380,16 @@ export class ArjawinangunEngine {
   }
 
   private updateFloatingTexts(dt: number): void {
-    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
-      const ft = this.floatingTexts[i];
+    const arr = this.floatingTexts;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const ft = arr[i];
       ft.life -= dt;
-      ft.y += ft.vy * dt;
       if (ft.life <= 0) {
-        this.floatingTexts.splice(i, 1);
+        arr[i] = arr[arr.length - 1];
+        arr.pop();
+        continue;
       }
+      ft.y += ft.vy * dt;
     }
   }
 

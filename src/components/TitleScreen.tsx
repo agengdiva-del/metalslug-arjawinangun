@@ -105,7 +105,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           {/* Kid-Friendly Rounded SVG Title Lockup */}
           <svg
             viewBox="0 0 600 170"
-            className="w-full max-w-[500px] [@media(max-height:500px)]:max-w-[330px] h-auto drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
+            className="w-full max-w-[500px] [@media(max-height:500px)]:max-w-[330px] h-auto"
             role="img"
             aria-label="Arjawinangun Delivery"
           >
