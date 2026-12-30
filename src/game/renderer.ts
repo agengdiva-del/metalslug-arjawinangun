@@ -59,9 +59,21 @@ const BACKDROP_URLS: Record<LevelConfig['theme'], string> = {
   market: '/src/assets/images/map_market_realistic_1796455255063.jpg',
   harbor: '/src/assets/images/map_harbor_realistic_1796455255774.jpg',
   mountain: '/src/assets/images/map_mountain_realistic_1796455254751.jpg',
+  factory: '/src/assets/images/map_factory_realistic_1798611911188.jpg',
+  fortress: '/src/assets/images/map_fortress_realistic_1798611911908.jpg',
+};
+
+const BOSS_SPRITE_URLS: Record<BossEntity['kind'], string> = {
+  truk_bengkel: '/src/assets/images/boss_road_a.png',
+  kapal_keruk: '/src/assets/images/boss_road_b.png',
+  kereta_pantura: '/src/assets/images/boss_road_c.png',
+  mech_gula: '/src/assets/images/boss_road_d.png',
+  benteng_langit: '/src/assets/images/boss_road_e.png',
 };
 
 const backdropCache: Partial<Record<LevelConfig['theme'], HTMLImageElement>> = {};
+const bossSpriteCache: Partial<Record<BossEntity['kind'], HTMLImageElement>> = {};
+const bossFlashMaskCache: Partial<Record<BossEntity['kind'], HTMLCanvasElement>> = {};
 
 function getBackdropImage(theme: LevelConfig['theme']): HTMLImageElement | null {
   if (typeof Image === 'undefined') return null;
@@ -72,6 +84,39 @@ function getBackdropImage(theme: LevelConfig['theme']): HTMLImageElement | null 
     backdropCache[theme] = img;
   }
   return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+function getBossSprite(kind: BossEntity['kind']): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  let img = bossSpriteCache[kind];
+  if (!img) {
+    img = new Image();
+    img.src = BOSS_SPRITE_URLS[kind];
+    bossSpriteCache[kind] = img;
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+function getBossFlashMask(
+  kind: BossEntity['kind'],
+  img: HTMLImageElement
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  let c = bossFlashMaskCache[kind];
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const mctx = c.getContext('2d');
+    if (mctx) {
+      mctx.drawImage(img, 0, 0);
+      mctx.globalCompositeOperation = 'source-in';
+      mctx.fillStyle = '#ffffff';
+      mctx.fillRect(0, 0, c.width, c.height);
+    }
+    bossFlashMaskCache[kind] = c;
+  }
+  return c;
 }
 
 export function renderGameWorld(
@@ -172,6 +217,14 @@ function drawRealisticParallaxBackdrop(
       haze.addColorStop(0, 'rgba(7, 20, 38, 0.12)');
       haze.addColorStop(0.65, 'rgba(15, 42, 68, 0.28)');
       haze.addColorStop(1, 'rgba(15, 23, 42, 0.68)');
+    } else if (level.theme === 'factory') {
+      haze.addColorStop(0, 'rgba(42, 18, 8, 0.10)');
+      haze.addColorStop(0.62, 'rgba(154, 52, 18, 0.26)');
+      haze.addColorStop(1, 'rgba(28, 16, 12, 0.72)');
+    } else if (level.theme === 'fortress') {
+      haze.addColorStop(0, 'rgba(15, 23, 42, 0.10)');
+      haze.addColorStop(0.62, 'rgba(30, 58, 138, 0.26)');
+      haze.addColorStop(1, 'rgba(12, 16, 36, 0.74)');
     } else {
       haze.addColorStop(0, 'rgba(18, 12, 24, 0.12)');
       haze.addColorStop(0.65, 'rgba(41, 24, 34, 0.30)');
@@ -214,6 +267,10 @@ function drawRealisticParallaxBackdrop(
     const bulbColor =
       level.theme === 'harbor'
         ? `rgba(186, 230, 253, ${0.22 * flicker})`
+        : level.theme === 'fortress'
+        ? `rgba(56, 189, 248, ${0.28 * flicker})`
+        : level.theme === 'factory'
+        ? `rgba(251, 146, 60, ${0.28 * flicker})`
         : `rgba(253, 186, 116, ${0.24 * flicker})`;
     cone.addColorStop(0, bulbColor);
     cone.addColorStop(1, 'rgba(0, 0, 0, 0)');
@@ -225,7 +282,14 @@ function drawRealisticParallaxBackdrop(
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = level.theme === 'harbor' ? '#e0f2fe' : '#fef08a';
+    ctx.fillStyle =
+      level.theme === 'harbor'
+        ? '#e0f2fe'
+        : level.theme === 'fortress'
+        ? '#38bdf8'
+        : level.theme === 'factory'
+        ? '#fb923c'
+        : '#fef08a';
     ctx.beginPath();
     ctx.ellipse(px + 42, gY - 205, 5, 3, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -275,6 +339,42 @@ function drawAtmosphericOverlay(
       ctx.arc(mx, my, 1.5 + (m % 2), 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (level.theme === 'factory') {
+    // Rising copper boiler embers + warm steam band
+    const steam = ctx.createLinearGradient(0, level.groundY - 58, 0, level.groundY + 6);
+    steam.addColorStop(0, 'rgba(251, 146, 60, 0)');
+    steam.addColorStop(1, 'rgba(194, 65, 12, 0.16)');
+    ctx.fillStyle = steam;
+    ctx.fillRect(0, level.groundY - 58, viewW, 64);
+
+    for (let e = 0; e < 26; e++) {
+      const ex = ((e * 149 - cameraX * 0.35 + Math.sin(time * 2.2 + e) * 26) % viewW + viewW) % viewW;
+      const ey = viewH - ((e * 67 + time * (52 + (e % 4) * 16)) % viewH);
+      ctx.fillStyle = e % 2 === 0 ? 'rgba(253, 186, 116, 0.52)' : 'rgba(249, 115, 22, 0.45)';
+      ctx.beginPath();
+      ctx.arc(ex, ey, 1.6 + (e % 3) * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (level.theme === 'fortress') {
+    // Diagonal twilight storm rain + glowing cyan sky motes
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.18)';
+    ctx.lineWidth = 1.2;
+    for (let r = 0; r < 52; r++) {
+      const rx = ((r * 127 + time * 480 - cameraX * 0.45) % (viewW + 140)) - 70;
+      const ry = (r * 83 + time * 980) % viewH;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 14, ry + 30);
+      ctx.stroke();
+    }
+    for (let s = 0; s < 20; s++) {
+      const sx = ((s * 179 - cameraX * 0.3 + time * 30) % viewW + viewW) % viewW;
+      const sy = 90 + ((s * 97 + Math.sin(time * 2.5 + s) * 28) % (level.groundY - 120));
+      ctx.fillStyle = s % 3 === 0 ? 'rgba(244, 63, 94, 0.38)' : 'rgba(56, 189, 248, 0.46)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 2 + (s % 2) * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else {
     // Coastal mist band near dock surface
     const mist = ctx.createLinearGradient(0, level.groundY - 45, 0, level.groundY + 5);
@@ -307,6 +407,14 @@ function drawRealisticGround(
     roadGrad.addColorStop(0, '#334155');
     roadGrad.addColorStop(0.16, '#1e293b');
     roadGrad.addColorStop(1, '#0f172a');
+  } else if (level.theme === 'factory') {
+    roadGrad.addColorStop(0, '#44322a');
+    roadGrad.addColorStop(0.18, '#2b1e18');
+    roadGrad.addColorStop(1, '#17100d');
+  } else if (level.theme === 'fortress') {
+    roadGrad.addColorStop(0, '#273153');
+    roadGrad.addColorStop(0.18, '#17203d');
+    roadGrad.addColorStop(1, '#0b1024');
   } else {
     roadGrad.addColorStop(0, '#36333c');
     roadGrad.addColorStop(0.18, '#201e26');
@@ -349,6 +457,10 @@ function drawRealisticGround(
           ? 'rgba(251, 146, 60, 0.16)'
           : level.theme === 'harbor'
           ? 'rgba(56, 189, 248, 0.18)'
+          : level.theme === 'factory'
+          ? 'rgba(234, 88, 12, 0.20)'
+          : level.theme === 'fortress'
+          ? 'rgba(34, 211, 238, 0.22)'
           : 'rgba(203, 213, 225, 0.16)';
       ctx.beginPath();
       ctx.ellipse(x + 64, py, pw * 0.5, 7, 0, 0, Math.PI * 2);
@@ -367,13 +479,30 @@ function drawRealisticGround(
       ctx.fill();
     }
 
-    // Weathered lane paint
+    // Weathered lane paint / themed deck trim
     if (level.theme === 'market' || level.theme === 'mountain') {
       ctx.fillStyle =
         level.theme === 'market'
           ? 'rgba(245, 158, 11, 0.45)'
           : 'rgba(226, 232, 240, 0.35)';
       ctx.fillRect(x + 28, gY + 56, 72, 6);
+    } else if (level.theme === 'factory') {
+      // Industrial copper-yellow hazard chevrons
+      ctx.fillStyle = 'rgba(217, 119, 6, 0.55)';
+      ctx.fillRect(x + 12, gY + 14, 48, 7);
+      ctx.fillStyle = 'rgba(28, 25, 23, 0.72)';
+      ctx.fillRect(x + 24, gY + 14, 10, 7);
+      ctx.fillRect(x + 44, gY + 14, 10, 7);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(x + 88, gY + 46, 34, 8);
+    } else if (level.theme === 'fortress') {
+      // Cyber-steel glowing deck guide strips
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.fillRect(x + 20, gY + 13, 62, 4);
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.45)';
+      ctx.fillRect(x + 98, gY + 13, 18, 4);
+      ctx.fillStyle = 'rgba(30, 64, 175, 0.5)';
+      ctx.fillRect(x + 16, gY + 52, 92, 5);
     } else {
       // Harbor dock steel tie-down cleats
       ctx.fillStyle = '#475569';
@@ -724,6 +853,106 @@ function drawPickups(
   }
 }
 
+const ANIME_INK = '#1b1128';
+
+function drawAnimeEye(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  irisColor: string,
+  highlightColor = '#ffffff',
+  angryTilt = 0,
+  pupilOffsetX = 0.6
+): void {
+  // Large expressive white sclera
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Clip iris & pupil inside sclera
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.clip();
+
+  // Vivid anime iris
+  ctx.fillStyle = irisColor;
+  ctx.beginPath();
+  ctx.ellipse(x + pupilOffsetX, y + 0.4, rx * 0.72, ry * 0.78, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Lower luminous iris crescent
+  ctx.fillStyle = highlightColor;
+  ctx.globalAlpha = 0.35;
+  ctx.beginPath();
+  ctx.ellipse(x + pupilOffsetX, y + ry * 0.48, rx * 0.45, ry * 0.32, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Deep pupil
+  ctx.fillStyle = ANIME_INK;
+  ctx.beginPath();
+  ctx.ellipse(x + pupilOffsetX * 1.15, y + 0.2, rx * 0.38, ry * 0.44, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Classic twin white anime sparkle catchlights
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x + pupilOffsetX * 0.4 - rx * 0.22, y - ry * 0.34, Math.max(0.9, rx * 0.3), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x + pupilOffsetX * 1.2 + rx * 0.22, y + ry * 0.22, Math.max(0.55, rx * 0.16), 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+
+  // Sclera ink outline + thick upper curved anime eyelash
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.lineWidth = 2.1;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - rx - 0.6, y - ry * 0.35 + angryTilt);
+  ctx.quadraticCurveTo(x, y - ry * 1.18, x + rx + 0.8, y - ry * 0.22 - angryTilt);
+  ctx.stroke();
+}
+
+function drawAnimeStar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  outerR: number,
+  innerR: number,
+  points: number,
+  fill: string,
+  stroke?: string
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const ang = (i * Math.PI) / points - Math.PI / 2;
+    const px = x + Math.cos(ang) * r;
+    const py = y + Math.sin(ang) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+}
+
 function drawRealisticPlayer(
   ctx: CanvasRenderingContext2D,
   p: PlayerRenderState,
@@ -732,7 +961,7 @@ function drawRealisticPlayer(
 ): void {
   const footX = p.x + p.w / 2;
   const footY = p.y + p.h;
-  drawContactShadow(ctx, footX, footY, groundY, p.crouching ? 32 : 26);
+  drawContactShadow(ctx, footX, footY, groundY, p.crouching ? 32 : 27);
 
   if (p.invulnTimer > 0 && Math.floor(time * 24) % 2 === 0) {
     return;
@@ -742,36 +971,55 @@ function drawRealisticPlayer(
   ctx.save();
   ctx.translate(footX, footY);
   ctx.scale(p.facing * p.squashX * CHAR_SCALE, p.squashY * CHAR_SCALE);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
-  // Overdrive coffee rim glow
+  // Super-Shonen Golden Aura when Kopi Overdrive is active!
   if (p.overdriveTimer > 0) {
-    const aura = ctx.createRadialGradient(0, -34, 8, 0, -34, 36);
-    aura.addColorStop(0, 'rgba(251, 191, 36, 0.42)');
-    aura.addColorStop(1, 'rgba(245, 158, 11, 0)');
-    ctx.fillStyle = aura;
+    ctx.save();
+    const flamePulse = Math.sin(time * 24) * 3;
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.34)';
     ctx.beginPath();
-    ctx.arc(0, -34, 36, 0, Math.PI * 2);
+    ctx.moveTo(-22, 0);
+    ctx.lineTo(-27 - flamePulse, -28);
+    ctx.lineTo(-14, -22);
+    ctx.lineTo(-18, -56 - flamePulse);
+    ctx.lineTo(-4, -46);
+    ctx.lineTo(0, -78 - flamePulse * 1.4);
+    ctx.lineTo(8, -48);
+    ctx.lineTo(20, -60 - flamePulse);
+    ctx.lineTo(15, -24);
+    ctx.lineTo(26 + flamePulse, -30);
+    ctx.lineTo(22, 0);
+    ctx.closePath();
     ctx.fill();
+    ctx.restore();
   }
 
-  // Kelapa Shield bubble
+  // Kelapa Shield Anime Energy Bubble
   if (p.armor > 0) {
-    ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
-    ctx.lineWidth = 2.2;
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.14)';
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.ellipse(0, -33, 25, 38, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(52, 211, 153, 0.1)';
+    ctx.ellipse(0, -34, 27, 40, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
+    // Crisp glossy anime bubble highlight
+    ctx.strokeStyle = 'rgba(236, 253, 245, 0.85)';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(0, -34, 22, -2.5, -1.75);
+    ctx.stroke();
   }
 
-  const crouchY = p.crouching ? 21 : 0;
+  const crouchY = p.crouching ? 20 : 0;
   const speedRatio = Math.min(1, Math.abs(p.vx) / 280);
-  const runPhase = p.animTime * 15;
+  const runPhase = p.animTime * 16;
   const bodyBob =
-    p.onGround && speedRatio > 0.1 ? Math.abs(Math.sin(runPhase)) * -3.5 : 0;
+    p.onGround && speedRatio > 0.1 ? Math.abs(Math.sin(runPhase)) * -3.8 : 0;
 
-  // Articulated leg helper with crisp outlines & shaded cargo trousers
+  // Dynamic cel-shaded anime leg helper with oversized chunky shonen sneakers
   const drawLeg = (
     hipX: number,
     hipY: number,
@@ -779,303 +1027,395 @@ function drawRealisticPlayer(
     isBack: boolean
   ) => {
     let kneeX = hipX;
-    let kneeY = hipY + 13;
+    let kneeY = hipY + 11;
     let ankleX = hipX;
     let ankleY = -5;
 
     if (p.crouching) {
-      kneeX = hipX + (isBack ? -6 : 10);
-      kneeY = hipY + 9;
-      ankleX = hipX + (isBack ? -8 : 8);
+      kneeX = hipX + (isBack ? -6 : 9);
+      kneeY = hipY + 8;
+      ankleX = hipX + (isBack ? -7 : 8);
       ankleY = -4;
     } else if (!p.onGround) {
       kneeX = hipX + (isBack ? -6 : 9);
-      kneeY = hipY + 10;
-      ankleX = hipX + (isBack ? -11 : 5);
+      kneeY = hipY + 9;
+      ankleX = hipX + (isBack ? -12 : 6);
       ankleY = -8;
     } else if (speedRatio > 0.1) {
       const s = Math.sin(runPhase + phaseOffset);
       const c = Math.cos(runPhase + phaseOffset);
       kneeX = hipX + s * 10;
-      kneeY = hipY + 12 - Math.max(0, c) * 4;
+      kneeY = hipY + 10 - Math.max(0, c) * 4;
       ankleX = hipX + s * 13 - c * 4;
       ankleY = -4 - Math.max(0, c) * 5;
     }
 
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // Dark ink outer outline
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 11;
+    // Bold anime outer ink stroke
+    ctx.strokeStyle = ANIME_INK;
+    ctx.lineWidth = 11.2;
     ctx.beginPath();
     ctx.moveTo(hipX, hipY);
     ctx.lineTo(kneeX, kneeY);
     ctx.lineTo(ankleX, ankleY);
     ctx.stroke();
 
-    // Thigh + Calf fill
-    ctx.strokeStyle = isBack ? '#1e293b' : '#334155';
-    ctx.lineWidth = 8.2;
+    // Vibrant indigo-slate anime trousers (cel-shaded back vs front)
+    ctx.strokeStyle = isBack ? '#312e81' : '#3b4a7a';
+    ctx.lineWidth = 7.8;
     ctx.beginPath();
     ctx.moveTo(hipX, hipY);
     ctx.lineTo(kneeX, kneeY);
     ctx.lineTo(ankleX, ankleY);
     ctx.stroke();
 
+    // Hard cel-highlight edge on front leg
     if (!isBack) {
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#60a5fa';
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
-      ctx.moveTo(hipX + 1.5, hipY + 1);
-      ctx.lineTo(kneeX + 1.5, kneeY);
+      ctx.moveTo(hipX + 1.8, hipY + 1);
+      ctx.lineTo(kneeX + 1.6, kneeY - 1);
       ctx.stroke();
     }
 
-    // Knee pad
-    ctx.fillStyle = isBack ? '#0f172a' : '#1c1917';
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 1.2;
+    // Chunky anime sneaker-boot (bright orange-red & white rubber sole!)
+    ctx.fillStyle = isBack ? '#c2410c' : '#f97316';
+    ctx.strokeStyle = ANIME_INK;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(kneeX + 1, kneeY, 4, 0, Math.PI * 2);
+    ctx.roundRect(ankleX - 5, ankleY - 3.5, 16, 8, [4, 6, 2, 2]);
     ctx.fill();
     ctx.stroke();
-
-    // Laced Leather Boot with white sole trim
-    ctx.fillStyle = isBack ? '#7c2d12' : '#b45309';
-    ctx.strokeStyle = '#291505';
-    ctx.lineWidth = 1.4;
+    // White anime sneaker toe stripe & sole
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(ankleX - 4.2, ankleY + 2.2, 14.4, 2.2);
+    ctx.fillStyle = '#fef08a';
     ctx.beginPath();
-    ctx.roundRect(ankleX - 4.5, ankleY - 2.5, 14, 7, 2.5);
+    ctx.arc(ankleX + 1, ankleY - 0.5, 2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
-
-    // Boot tread sole
-    ctx.fillStyle = '#18181b';
-    ctx.fillRect(ankleX - 4.5, ankleY + 3.5, 14.5, 2.5);
   };
 
   // 1. Back Leg
-  drawLeg(-3, -27 + crouchY + bodyBob, Math.PI, true);
+  drawLeg(-3, -24 + crouchY + bodyBob, Math.PI, true);
 
-  // 2. Heavy Delivery Backpack (richly detailed wooden/gold crate)
-  const packY = -56 + crouchY + bodyBob;
-  const packGrad = ctx.createLinearGradient(-23, packY, -6, packY + 29);
-  packGrad.addColorStop(0, '#d97706');
-  packGrad.addColorStop(0.55, '#b45309');
-  packGrad.addColorStop(1, '#78350f');
-  ctx.fillStyle = packGrad;
+  // 2. Cute Chunky Delivery Backpack (cel-shaded anime wooden crate + leaf charm!)
+  const packY = -51 + crouchY + bodyBob;
+  ctx.fillStyle = '#d97706';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(-23, packY, 17, 29, 3.5);
+  ctx.roundRect(-24, packY, 18, 28, 5);
   ctx.fill();
-  ctx.strokeStyle = '#291505';
-  ctx.lineWidth = 1.6;
+  // Hard cel-shadow band on left side of crate
+  ctx.fillStyle = '#92400e';
+  ctx.beginPath();
+  ctx.roundRect(-23.2, packY + 1, 7, 26, [4, 0, 0, 4]);
+  ctx.fill();
+  // Glossy top rim
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillRect(-19, packY + 1.5, 11, 4);
   ctx.stroke();
 
-  // Crate plank lines & star delivery emblem
-  ctx.fillStyle = '#fef3c7';
-  ctx.fillRect(-22, packY + 12, 15, 4);
-  ctx.fillStyle = '#ef4444';
+  // Cream tape band & red heart/star seal
+  ctx.fillStyle = '#fef9c3';
+  ctx.fillRect(-23, packY + 12, 16, 4.5);
+  drawAnimeStar(ctx, -14.5, packY + 14.2, 4.2, 2.1, 5, '#ef4444');
+  // Little green leaf peeking out of the parcel box!
+  ctx.fillStyle = '#4ade80';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.arc(-14.5, packY + 14, 3.2, 0, Math.PI * 2);
+  ctx.ellipse(-18, packY - 3, 5.5, 3, -0.5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#fbbf24';
-  ctx.fillRect(-16, packY + 2, 4, 3);
+  ctx.stroke();
 
   // 3. Front Leg
-  drawLeg(3, -27 + crouchY + bodyBob, 0, false);
+  drawLeg(3.5, -24 + crouchY + bodyBob, 0, false);
 
-  // 4. Torso: Courier Utility Jacket with bright reflective safety stripes
-  const torsoY = -53 + crouchY + bodyBob;
-  const vestGrad = ctx.createLinearGradient(-10, torsoY, 11, torsoY + 28);
-  vestGrad.addColorStop(0, '#84cc16');
-  vestGrad.addColorStop(0.5, '#65a30d');
-  vestGrad.addColorStop(1, '#3f6212');
-  ctx.fillStyle = vestGrad;
+  // 4. Torso: Crisp cel-shaded anime courier hoodie-jacket (emerald + gold!)
+  const torsoY = -46 + crouchY + bodyBob;
+  ctx.fillStyle = '#22c55e';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(-10, torsoY, 20, 28, 4.5);
+  ctx.roundRect(-10.5, torsoY, 21, 24, 6);
   ctx.fill();
-  ctx.strokeStyle = '#1a2e05';
-  ctx.lineWidth = 1.6;
+  // Hard cel-shadow on back half
+  ctx.fillStyle = '#15803d';
+  ctx.beginPath();
+  ctx.roundRect(-9.8, torsoY + 1, 9, 22, [5, 0, 0, 5]);
+  ctx.fill();
+  // White zipper collar + glowing amber sash stripe
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(-7, torsoY - 2, 14, 6.5, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(-9.5, torsoY + 10.5, 19, 4);
+  ctx.fillStyle = '#fef9c3';
+  ctx.fillRect(2, torsoY + 11.2, 6, 1.5);
+  // Belt + gold buckle
+  ctx.fillStyle = '#78350f';
+  ctx.fillRect(-10.5, torsoY + 18, 21, 4.5);
+  ctx.fillStyle = '#fde047';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 1.2;
+  ctx.fillRect(1.5, torsoY + 17.8, 6, 4.8);
+  ctx.strokeRect(1.5, torsoY + 17.8, 6, 4.8);
+
+  // Re-stroke torso crisp ink border
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-10.5, torsoY, 21, 24, 6);
   ctx.stroke();
 
-  // High-vis amber delivery stripe & white collar
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(-5.5, torsoY - 2, 11, 5);
-  ctx.fillStyle = '#fbbf24';
-  ctx.fillRect(-9.5, torsoY + 13, 19, 3.5);
-
-  // Pockets & Belt
-  ctx.fillStyle = '#4d7c0f';
-  ctx.fillRect(-7.5, torsoY + 5.5, 6.5, 6);
-  ctx.fillRect(2, torsoY + 5.5, 6.5, 6);
-  ctx.fillStyle = '#451a03';
-  ctx.fillRect(-10, torsoY + 21, 20, 4.5);
-  ctx.fillStyle = '#fde047';
-  ctx.fillRect(1, torsoY + 21, 5, 4.5);
-
-  // 5. Sculpted Head, Expressive Face & Bandana
-  const headY = -64 + crouchY + bodyBob;
-  // Neck
-  ctx.fillStyle = '#e59a66';
-  ctx.fillRect(-3.5, torsoY - 5, 7.5, 6);
-
-  // Head contour with crisp ink outline
-  const skinGrad = ctx.createLinearGradient(-8, headY - 8, 9, headY + 9);
-  skinGrad.addColorStop(0, '#ffedd5');
-  skinGrad.addColorStop(0.6, '#fdba74');
-  skinGrad.addColorStop(1, '#d98a55');
-  ctx.fillStyle = skinGrad;
+  // 5. Big Expressive Chibi-Anime Head!
+  const headY = -58 + crouchY + bodyBob;
+  // Fluffy anime neck collar / scarf
+  ctx.fillStyle = '#ef4444';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 1.7;
   ctx.beginPath();
-  ctx.roundRect(-8, headY - 8, 17, 17, [7, 7, 6, 5]);
+  ctx.roundRect(-10, torsoY - 4, 20, 6.5, 3.2);
   ctx.fill();
-  ctx.strokeStyle = '#431407';
+  ctx.stroke();
+
+  // Back spiky anime hair silhouette behind head
+  ctx.fillStyle = '#1e1b4b';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-11, headY + 2);
+  ctx.lineTo(-19, headY + 1);
+  ctx.lineTo(-14, headY - 6);
+  ctx.lineTo(-21, headY - 12);
+  ctx.lineTo(-11, headY - 13);
+  ctx.lineTo(-13, headY - 21);
+  ctx.lineTo(-4, headY - 16);
+  ctx.lineTo(2, headY - 23);
+  ctx.lineTo(6, headY - 16);
+  ctx.lineTo(14, headY - 18);
+  ctx.lineTo(12, headY - 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Rounded chibi-anime face with soft peach cel-shading
+  ctx.fillStyle = '#ffe4c4';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-10.5, headY - 10, 22, 20, [9, 9, 8, 9]);
+  ctx.fill();
+  // Hard warm cel-shadow along jaw/back cheek
+  ctx.fillStyle = '#f5c293';
+  ctx.beginPath();
+  ctx.roundRect(-9.8, headY + 4, 19.6, 5.2, [0, 0, 7, 8]);
+  ctx.fill();
+  ctx.stroke();
+
+  // Cute anime ear
+  ctx.fillStyle = '#f5c293';
+  ctx.beginPath();
+  ctx.arc(-8.5, headY + 1.5, 3.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Rosy kawaii anime cheek blush!
+  ctx.fillStyle = 'rgba(251, 113, 133, 0.52)';
+  ctx.beginPath();
+  ctx.ellipse(2.2, headY + 4.4, 3.2, 1.7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Huge Expressive Shonen Anime Eye
+  drawAnimeEye(ctx, 5.8, headY + 0.3, 4.1, 4.8, '#d97706', '#fef08a', 0.4, 0.7);
+
+  // Confident Anime Eyebrow & Action Grin / Open Shout when Firing!
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  ctx.moveTo(1.6, headY - 5.2);
+  ctx.lineTo(9.8, headY - 3.6);
+  ctx.stroke();
+
+  if (p.muzzleTimer > 0) {
+    // Excited anime "battle grin / shout!"
+    ctx.fillStyle = '#991b1b';
+    ctx.strokeStyle = ANIME_INK;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.roundRect(4.5, headY + 4.8, 5.2, 3.8, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(5.2, headY + 5.1, 3.8, 1.2);
+  } else {
+    ctx.strokeStyle = ANIME_INK;
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(4, headY + 6.4);
+    ctx.quadraticCurveTo(6.8, headY + 8.3, 9.2, headY + 5.8);
+    ctx.stroke();
+  }
+
+  // Front Anime Bangs & Glossy Indigo Hair Halo Ring!
+  ctx.fillStyle = '#25215c';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 1.9;
+  ctx.beginPath();
+  ctx.arc(0.5, headY - 7.5, 11.8, Math.PI * 0.92, Math.PI * 2.08);
+  ctx.lineTo(13, headY - 3.5);
+  ctx.lineTo(8.5, headY - 7);
+  ctx.lineTo(5, headY - 3.2);
+  ctx.lineTo(1, headY - 7.2);
+  ctx.lineTo(-3.5, headY - 2.5);
+  ctx.lineTo(-7.5, headY - 6.5);
+  ctx.lineTo(-12, headY - 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Iconic Anime Glossy Hair Highlight Arc
+  ctx.strokeStyle = '#818cf8';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(0.5, headY - 8.2, 8.2, -2.55, -1.65);
+  ctx.stroke();
+
+  // Bouncy Ahoge (signature anime hair tuft!)
+  const ahogeWave = Math.sin(time * 10 + speedRatio * 4) * 2.5;
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(-1, headY - 18.5);
+  ctx.quadraticCurveTo(3 + ahogeWave * 0.6, headY - 27, -4 + ahogeWave, headY - 28.5);
+  ctx.stroke();
+  ctx.strokeStyle = '#4338ca';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Ear & cheerful cheek
-  ctx.fillStyle = '#d98a55';
+  // Crimson Shonen Hachimaki Headband + Fluttering Dramatic Tails
+  ctx.fillStyle = '#ef4444';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.arc(-5, headY + 1.5, 2.6, 0, Math.PI * 2);
+  ctx.roundRect(-12, headY - 9.2, 24.5, 5.4, 2.6);
   ctx.fill();
-
-  // Expressive Hero Eye (white sclera + iris + sparkle) & determined smile
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.ellipse(4.5, headY + 0.5, 3, 3.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(5.3, headY + 0.5, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(5.9, headY - 0.3, 0.7, 0, Math.PI * 2);
-  ctx.fill();
-  // Eyebrow & smile
-  ctx.strokeStyle = '#1c1917';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(2, headY - 3);
-  ctx.lineTo(7.5, headY - 2.2);
-  ctx.moveTo(3, headY + 5.5);
-  ctx.quadraticCurveTo(5.5, headY + 6.8, 7.5, headY + 5);
   ctx.stroke();
+  // Cute white forehead badge plate
+  ctx.fillStyle = '#fef9c3';
+  ctx.fillRect(3, headY - 8.6, 7.5, 4);
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 1.1;
+  ctx.strokeRect(3, headY - 8.6, 7.5, 4);
 
-  // Tousled Dark Hair
-  ctx.fillStyle = '#1c1917';
-  ctx.beginPath();
-  ctx.arc(-0.5, headY - 6.5, 9, Math.PI, 0);
-  ctx.lineTo(9, headY - 5);
-  ctx.lineTo(5, headY - 8);
-  ctx.lineTo(1, headY - 5.5);
-  ctx.closePath();
-  ctx.fill();
-
-  // Crimson Bandana + Fluttering Cloth Ribbons
-  const bandGrad = ctx.createLinearGradient(-9, headY - 7, 9, headY - 1);
-  bandGrad.addColorStop(0, '#ef4444');
-  bandGrad.addColorStop(1, '#b91c1c');
-  ctx.fillStyle = bandGrad;
-  ctx.beginPath();
-  ctx.roundRect(-9, headY - 6.5, 18.5, 5.2, 2.2);
-  ctx.fill();
-  ctx.strokeStyle = '#450a0a';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  const tailWave = Math.sin(time * 17 + p.x * 0.05) * (2.5 + speedRatio * 3);
-  ctx.strokeStyle = '#dc2626';
-  ctx.lineWidth = 3.6;
+  const tailWave = Math.sin(time * 17 + p.x * 0.05) * (3 + speedRatio * 4);
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-8, headY - 4.5);
-  ctx.quadraticCurveTo(-16, headY - 7 + tailWave, -24, headY - 2 + tailWave * 1.2);
-  ctx.moveTo(-8, headY - 2.5);
-  ctx.quadraticCurveTo(-15, headY + 1 - tailWave * 0.6, -20, headY + 4.5 - tailWave);
-  ctx.stroke();
+  for (const [dy, len, mul] of [
+    [-7, 29, 1.3],
+    [-4.8, 24, -0.8],
+  ] as Array<[number, number, number]>) {
+    ctx.strokeStyle = ANIME_INK;
+    ctx.lineWidth = 6.2;
+    ctx.beginPath();
+    ctx.moveTo(-11, headY + dy);
+    ctx.quadraticCurveTo(-19, headY + dy - 3 + tailWave * mul, -len, headY + dy + 2 + tailWave * mul * 1.1);
+    ctx.stroke();
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+  }
 
-  // 6. Articulated Weapon Arm & Chunky Fruit Blaster
-  const shoulderX = 1.5;
-  const shoulderY = torsoY + 8;
+  // 6. Articulated Arm & Super-Chunky Cel-Shaded Anime Fruit Blaster
+  const shoulderX = 1.8;
+  const shoulderY = torsoY + 8.5;
   ctx.save();
   ctx.translate(shoulderX, shoulderY);
   const localAngle = p.facing === 1 ? p.aimAngle : Math.PI - p.aimAngle;
   ctx.rotate(localAngle);
 
-  // Rolled sleeve + forearm + tactical glove
-  ctx.fillStyle = '#f1f5f9';
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 1.1;
-  ctx.fillRect(-3, -4, 8, 8);
-  ctx.strokeRect(-3, -4, 8, 8);
-  ctx.fillStyle = '#fdba74';
-  ctx.fillRect(4, -2.8, 9, 5.6);
-  ctx.fillStyle = '#1c1917';
+  // Recoil kick when firing
+  const recoil = p.muzzleTimer > 0 ? -2.8 : 0;
+  ctx.translate(recoil, 0);
+
+  // Puffed sleeve + forearm + cute chunky fingerless glove
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.roundRect(11, -3.5, 6, 7, 2);
+  ctx.roundRect(-3.5, -4.5, 8.5, 9, 3);
   ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffe4c4';
+  ctx.fillRect(4.5, -2.8, 8.5, 5.6);
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.roundRect(10.5, -3.8, 6.8, 7.6, 2.5);
+  ctx.fill();
+  ctx.stroke();
 
   const gunMeta: Record<FruitWeaponId, [string, string, string]> = {
-    jeruk: ['#f97316', '#fde047', '#ea580c'],
-    semangka: ['#16a34a', '#fb7185', '#15803d'],
+    jeruk: ['#fb923c', '#fef08a', '#ea580c'],
+    semangka: ['#22c55e', '#fb7185', '#15803d'],
     pisang: ['#facc15', '#fef9c3', '#ca8a04'],
-    nanas: ['#eab308', '#fef08a', '#16a34a'],
+    nanas: ['#eab308', '#fef9c3', '#16a34a'],
   };
   const [chamberColor, glowColor, shroudColor] = gunMeta[p.activeWeapon];
 
-  // Gun receiver
-  const steelGrad = ctx.createLinearGradient(0, -6.5, 0, 6.5);
-  steelGrad.addColorStop(0, '#64748b');
-  steelGrad.addColorStop(0.5, '#334155');
-  steelGrad.addColorStop(1, '#0f172a');
-  ctx.fillStyle = steelGrad;
+  // Cel-shaded anime blaster body
+  ctx.fillStyle = '#475569';
+  ctx.strokeStyle = ANIME_INK;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(2, -6, 23, 11, 2.5);
+  ctx.roundRect(2, -6.5, 24, 12, 4);
   ctx.fill();
-  ctx.strokeStyle = '#020617';
-  ctx.lineWidth = 1.3;
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(3, 0.5, 22, 4.5);
   ctx.stroke();
 
-  // Wooden grip
-  ctx.fillStyle = '#92400e';
-  ctx.fillRect(4.5, 3.5, 5.5, 6.5);
+  // Grip
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(4.5, 4, 6, 7);
+  ctx.strokeRect(4.5, 4, 6, 7);
 
-  // Fruit power chamber
+  // Glossy Fruit Core Tank
   ctx.fillStyle = chamberColor;
   ctx.beginPath();
-  ctx.roundRect(9, -8.5, 12, 8, 2.5);
+  ctx.roundRect(8, -10.5, 13.5, 9.5, 4);
   ctx.fill();
-  ctx.strokeStyle = '#1c1917';
-  ctx.lineWidth = 1.1;
   ctx.stroke();
   ctx.fillStyle = glowColor;
-  ctx.fillRect(11.5, -6.8, 7.5, 2.8);
+  ctx.beginPath();
+  ctx.roundRect(10.5, -8.5, 8.5, 3, 1.5);
+  ctx.fill();
 
-  // Barrel & muzzle shroud
+  // Chunky Barrel Nozzle
   ctx.fillStyle = shroudColor;
-  ctx.fillRect(23, -5, 7, 9);
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(28, -4, 4, 7);
+  ctx.beginPath();
+  ctx.roundRect(23.5, -5.8, 8.5, 10.6, 2.5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(28, -4.5, 3.5, 8);
 
+  // Punchy Anime Star Muzzle Flash!
   if (p.muzzleTimer > 0) {
-    const flashGlow = ctx.createRadialGradient(35, -0.5, 2, 35, -0.5, 17);
-    flashGlow.addColorStop(0, '#ffffff');
-    flashGlow.addColorStop(0.4, '#fef08a');
-    flashGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
-    ctx.fillStyle = flashGlow;
-    ctx.beginPath();
-    ctx.arc(35, -0.5, 17, 0, Math.PI * 2);
-    ctx.fill();
+    drawAnimeStar(ctx, 37, -0.5, 16, 6.5, 7, '#fef08a', '#f97316');
+    drawAnimeStar(ctx, 37, -0.5, 8.5, 4, 6, '#ffffff');
   }
 
   ctx.restore();
 
   if (p.meleeTimer > 0) {
-    ctx.strokeStyle = 'rgba(254, 240, 138, 0.95)';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.arc(17, torsoY + 10, 30, -1.1, 1.1);
+    ctx.arc(18, torsoY + 10, 32, -1.15, 1.15);
+    ctx.stroke();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3.5;
     ctx.stroke();
   }
 
@@ -1100,7 +1440,7 @@ function drawRealisticEnemy(
     ctx.scale(e.facing, 1);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.roundRect(-e.w / 2, -e.h, e.w, e.h, 8);
+    ctx.roundRect(-e.w / 2, -e.h, e.w, e.h, 10);
     ctx.fill();
     ctx.restore();
     return;
@@ -1108,88 +1448,133 @@ function drawRealisticEnemy(
 
   const ENEMY_SCALE = 1.44;
   ctx.scale(e.facing * ENEMY_SCALE, ENEMY_SCALE);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
-  const walk = Math.sin(e.animTime * 12) * 6;
+  const walk = Math.sin(e.animTime * 13) * 6;
+  const bob = Math.abs(Math.sin(e.animTime * 13)) * -2;
 
   switch (e.kind) {
     case 'bandit':
     case 'sniper': {
-      const jacketTop = e.kind === 'sniper' ? '#475569' : '#14b8a6';
-      const jacketBot = e.kind === 'sniper' ? '#1e293b' : '#0f766e';
-      // Legs with outline
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 9.2;
+      const isSniper = e.kind === 'sniper';
+      const topColor = isSniper ? '#6366f1' : '#14b8a6';
+      const shadowColor = isSniper ? '#3730a3' : '#0f766e';
+      const scarfColor = isSniper ? '#f43f5e' : '#facc15';
+
+      // Legs
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 9.4;
       ctx.beginPath();
-      ctx.moveTo(-4, -22);
-      ctx.lineTo(-5 + walk * 0.6, -4);
-      ctx.moveTo(4, -22);
-      ctx.lineTo(5 - walk * 0.6, -4);
+      ctx.moveTo(-4, -20 + bob);
+      ctx.lineTo(-5 + walk * 0.65, -4);
+      ctx.moveTo(4, -20 + bob);
+      ctx.lineTo(5 - walk * 0.65, -4);
       ctx.stroke();
       ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 6.8;
+      ctx.lineWidth = 6.2;
       ctx.stroke();
 
-      // Boots
-      ctx.fillStyle = '#18181b';
+      // Chunky boots
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.roundRect(-8.5 + walk * 0.6, -5.5, 10, 5.5, 2);
-      ctx.roundRect(0.5 - walk * 0.6, -5.5, 10, 5.5, 2);
-      ctx.fill();
-
-      // Jacket
-      const jGrad = ctx.createLinearGradient(-10.5, -46, 10.5, -21);
-      jGrad.addColorStop(0, jacketTop);
-      jGrad.addColorStop(1, jacketBot);
-      ctx.fillStyle = jGrad;
-      ctx.beginPath();
-      ctx.roundRect(-10.5, -46, 21, 25, 4);
-      ctx.fill();
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      // Belt
-      ctx.fillStyle = '#1c1917';
-      ctx.fillRect(-10.5, -27, 21, 4);
-
-      // Head & Expressive Bandit Face
-      ctx.fillStyle = '#fdba74';
-      ctx.beginPath();
-      ctx.roundRect(-7.5, -60, 15, 14, 5);
-      ctx.fill();
-      ctx.strokeStyle = '#431407';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // Helmet / Hood
-      ctx.fillStyle = e.kind === 'sniper' ? '#0f172a' : '#115e59';
-      ctx.beginPath();
-      ctx.arc(0, -57, 10, Math.PI, 0);
+      ctx.roundRect(-9 + walk * 0.65, -6, 11.5, 6.2, 3);
+      ctx.roundRect(0.2 - walk * 0.65, -6, 11.5, 6.2, 3);
       ctx.fill();
       ctx.stroke();
 
-      // Goggles
-      ctx.fillStyle = e.kind === 'sniper' ? '#f43f5e' : '#facc15';
+      // Cel-shaded anime jacket
+      ctx.fillStyle = topColor;
       ctx.beginPath();
-      ctx.roundRect(1, -57, 7.5, 4.5, 1.5);
+      ctx.roundRect(-10.5, -40 + bob, 21, 21, 6);
       ctx.fill();
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1;
+      ctx.fillStyle = shadowColor;
+      ctx.beginPath();
+      ctx.roundRect(-9.8, -39 + bob, 9, 19, [5, 0, 0, 5]);
+      ctx.fill();
       ctx.stroke();
 
-      // Rifle
-      ctx.fillStyle = '#334155';
+      // Fluttering anime ninja scarf!
+      const sw = Math.sin(time * 14 + e.id) * 3;
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 6.2;
       ctx.beginPath();
-      ctx.roundRect(-3, -39, e.kind === 'sniper' ? 33 : 24, 5.5, 1.5);
-      ctx.fill();
-      ctx.strokeStyle = '#020617';
+      ctx.moveTo(-7, -38 + bob);
+      ctx.quadraticCurveTo(-18, -39 + bob + sw, -25, -33 + bob + sw * 1.2);
       ctx.stroke();
+      ctx.strokeStyle = scarfColor;
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+
+      // Oversized Chibi-Anime Villain Head
+      const hy = -51 + bob;
+      ctx.fillStyle = '#ffe4c4';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-9.5, hy - 9, 20, 19, [9, 9, 8, 8]);
+      ctx.fill();
+      ctx.stroke();
+
+      // Spiky dark hair / shinobi hood
+      ctx.fillStyle = isSniper ? '#1e1b4b' : '#0f766e';
+      ctx.beginPath();
+      ctx.arc(0, hy - 5.5, 11.5, Math.PI * 0.9, Math.PI * 2.1);
+      ctx.lineTo(10, hy - 4);
+      ctx.lineTo(-10, hy - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Spiky back tuft
+      ctx.beginPath();
+      ctx.moveTo(-10, hy - 6);
+      ctx.lineTo(-17, hy - 11);
+      ctx.lineTo(-6, hy - 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Anime headband metal plate
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(0.5, hy - 9, 8.5, 4.2);
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(0.5, hy - 9, 8.5, 4.2);
+
+      // Expressive fierce anime eye / sniper visor
+      if (isSniper) {
+        ctx.fillStyle = '#fb7185';
+        ctx.strokeStyle = ANIME_INK;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(1, hy - 3.5, 9.5, 6.2, 2.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(2.5, hy - 2.3, 4.2, 1.8);
+      } else {
+        drawAnimeEye(ctx, 5, hy + 0.5, 3.6, 4.1, '#ef4444', '#fde047', 1.5, 0.8);
+      }
+
+      // Chunky Anime Blaster Rifle
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-2, -33 + bob, isSniper ? 35 : 26, 7.2, 2.8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = scarfColor;
+      ctx.fillRect(isSniper ? 28 : 19, -34 + bob, 4.5, 9.2);
+      ctx.strokeRect(isSniper ? 28 : 19, -34 + bob, 4.5, 9.2);
       break;
     }
     case 'scooter': {
-      // Headlight volumetric beam
+      // Headlight beam
       const beam = ctx.createLinearGradient(22, -34, 110, -28);
-      beam.addColorStop(0, 'rgba(254, 240, 138, 0.48)');
+      beam.addColorStop(0, 'rgba(254, 240, 138, 0.52)');
       beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
       ctx.fillStyle = beam;
       ctx.beginPath();
@@ -1199,309 +1584,484 @@ function drawRealisticEnemy(
       ctx.closePath();
       ctx.fill();
 
-      // Chrome exhaust pipe
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(-28, -15, 16, 4.5);
-
-      // Vibrant Scooter Chassis
-      const mGrad = ctx.createLinearGradient(-24, -30, 20, -14);
-      mGrad.addColorStop(0, '#f43f5e');
-      mGrad.addColorStop(1, '#9f1239');
-      ctx.fillStyle = mGrad;
+      // Puffy cartoon exhaust cloud behind scooter
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.8)';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 1.2;
+      const puff = Math.sin(time * 22 + e.id) * 2.5;
       ctx.beginPath();
-      ctx.roundRect(-25, -28, 48, 16, 6);
+      ctx.arc(-31, -13 + puff * 0.4, 5.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#4c0519';
-      ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Cream front shield & headlamp
+      // Exhaust pipe
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-27, -16, 15, 5);
+      ctx.strokeRect(-27, -16, 15, 5);
+
+      // Cute Rounded Anime Moped Body (glossy coral-pink!)
+      ctx.fillStyle = '#fb7185';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-25, -29, 49, 17, [8, 11, 6, 8]);
+      ctx.fill();
+      ctx.fillStyle = '#e11d48';
+      ctx.beginPath();
+      ctx.roundRect(-24, -19, 47, 6.2, [0, 0, 5, 7]);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cream front shield + round smiling anime headlamp
       ctx.fillStyle = '#fef3c7';
       ctx.beginPath();
-      ctx.roundRect(10, -44, 10, 22, 3);
+      ctx.roundRect(10, -45, 11, 24, 5);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#fef08a';
       ctx.beginPath();
-      ctx.arc(20, -37, 4, 0, Math.PI * 2);
+      ctx.arc(21, -37, 4.8, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
-      // Dual rubber wheels with spokes
+      // Fat Cartoon Tires with bright yellow star rims!
       for (const wx of [-15, 16]) {
-        ctx.fillStyle = '#09090b';
+        ctx.fillStyle = ANIME_INK;
         ctx.beginPath();
-        ctx.arc(wx, -10.5, 10.5, 0, Math.PI * 2);
+        ctx.arc(wx, -10.5, 11, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#cbd5e1';
+        ctx.fillStyle = '#fef9c3';
         ctx.beginPath();
-        ctx.arc(wx, -10.5, 5, 0, Math.PI * 2);
+        ctx.arc(wx, -10.5, 5.2, 0, Math.PI * 2);
         ctx.fill();
+        drawAnimeStar(ctx, wx, -10.5, 4.5, 2.1, 4, '#f59e0b');
       }
 
-      // Rider with vibrant helmet
-      ctx.fillStyle = '#1e293b';
+      // Chibi Bosozoku Anime Rider
+      const sw = Math.sin(time * 20 + e.id) * 3;
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 5.5;
       ctx.beginPath();
-      ctx.roundRect(-12, -48, 19, 22, 5);
-      ctx.fill();
-      ctx.strokeStyle = '#09090b';
+      ctx.moveTo(-7, -43);
+      ctx.quadraticCurveTo(-21, -46 + sw, -30, -41 - sw);
       ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+
+      ctx.fillStyle = '#3b82f6';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -46, 19, 20, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Big glossy yellow round anime helmet
       ctx.fillStyle = '#facc15';
       ctx.beginPath();
-      ctx.arc(0, -55, 10, 0, Math.PI * 2);
+      ctx.arc(0, -56, 11.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#854d0e';
       ctx.stroke();
-      ctx.fillStyle = '#0ea5e9';
+      // White shine spot on helmet
+      ctx.fillStyle = '#fef9c3';
       ctx.beginPath();
-      ctx.roundRect(2, -58, 7.5, 5.5, 2);
+      ctx.ellipse(-4, -62, 4.5, 2.3, -0.45, 0, Math.PI * 2);
       ctx.fill();
+      // Bright cyan anime visor
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.roundRect(1.5, -59.5, 9.5, 6.8, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(3.2, -58.2, 4.5, 1.8);
       break;
     }
     case 'grenadier': {
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 9.2;
+      // Legs
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 9.4;
       ctx.beginPath();
-      ctx.moveTo(-4, -22);
-      ctx.lineTo(-5 + walk * 0.5, -4);
-      ctx.moveTo(4, -22);
-      ctx.lineTo(5 - walk * 0.5, -4);
+      ctx.moveTo(-4, -20 + bob);
+      ctx.lineTo(-5 + walk * 0.55, -4);
+      ctx.moveTo(4, -20 + bob);
+      ctx.lineTo(5 - walk * 0.55, -4);
       ctx.stroke();
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 6.8;
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 6.2;
       ctx.stroke();
 
-      const gGrad = ctx.createLinearGradient(-11.5, -46, 11.5, -21);
-      gGrad.addColorStop(0, '#f97316');
-      gGrad.addColorStop(1, '#9a3412');
-      ctx.fillStyle = gGrad;
+      // Chunky orange anime jacket
+      ctx.fillStyle = '#f97316';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-11.5, -46, 23, 25, 4.5);
+      ctx.roundRect(-11.5, -41 + bob, 23, 22, 6);
       ctx.fill();
-      ctx.strokeStyle = '#431407';
-      ctx.lineWidth = 1.6;
+      ctx.fillStyle = '#c2410c';
+      ctx.beginPath();
+      ctx.roundRect(-10.8, -40 + bob, 9.5, 20, [5, 0, 0, 5]);
+      ctx.fill();
       ctx.stroke();
 
-      // Bandolier strap
-      ctx.strokeStyle = '#451a03';
-      ctx.lineWidth = 3;
+      // Bandolier with glossy round mini-bombs
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.moveTo(-9, -44);
-      ctx.lineTo(9, -23);
+      ctx.moveTo(-9, -39 + bob);
+      ctx.lineTo(9, -22 + bob);
+      ctx.stroke();
+      for (const [bx, by] of [
+        [-4, -34],
+        [2, -28],
+      ] as Array<[number, number]>) {
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = ANIME_INK;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(bx, by + bob, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Big expressive chibi-anime head & red captain beret
+      const hy = -52 + bob;
+      ctx.fillStyle = '#ffe4c4';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-9.5, hy - 9, 20, 19, [9, 9, 8, 8]);
+      ctx.fill();
       ctx.stroke();
 
-      // Head & Red Beret
-      ctx.fillStyle = '#fdba74';
+      drawAnimeEye(ctx, 5, hy + 0.5, 3.8, 4.3, '#f97316', '#fef08a', 1.7, 0.8);
+
+      // Mischievous open anime grin
+      ctx.fillStyle = '#991b1b';
       ctx.beginPath();
-      ctx.roundRect(-7.5, -60, 15, 14, 5);
+      ctx.arc(5, hy + 6.5, 2.8, 0, Math.PI);
       ctx.fill();
-      ctx.strokeStyle = '#431407';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      ctx.fillStyle = '#dc2626';
+
+      // Cute puffed anime red beret with star pin
+      ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.roundRect(-9, -63, 18, 6.5, 3);
+      ctx.ellipse(-1, hy - 10, 13, 6.2, -0.15, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(3, -55, 2.5, 3);
+      drawAnimeStar(ctx, 5, hy - 10.5, 3.6, 1.8, 5, '#fef08a');
       break;
     }
     case 'shield': {
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 9.6;
+      // Heavy chibi-samurai legs
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 9.8;
       ctx.beginPath();
-      ctx.moveTo(-4, -22);
+      ctx.moveTo(-4, -20 + bob);
       ctx.lineTo(-5 + walk * 0.4, -4);
-      ctx.moveTo(4, -22);
+      ctx.moveTo(4, -20 + bob);
       ctx.lineTo(5 - walk * 0.4, -4);
       ctx.stroke();
       ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 6.5;
       ctx.stroke();
 
+      // Chunky navy samurai-riot armor
       ctx.fillStyle = '#475569';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-12, -47, 23, 27, 4);
+      ctx.roundRect(-12, -43 + bob, 24, 24, 6);
       ctx.fill();
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      ctx.fillStyle = '#fed7aa';
+      // Head + Crested Kabuto-Style Anime Helmet!
+      const hy = -53 + bob;
+      ctx.fillStyle = '#ffe4c4';
       ctx.beginPath();
-      ctx.roundRect(-7.5, -60, 15, 13.5, 4);
+      ctx.roundRect(-9, hy - 8.5, 19, 17, 7);
       ctx.fill();
       ctx.stroke();
+
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
-      ctx.arc(0, -57, 10, Math.PI, 0);
+      ctx.arc(0, hy - 5.5, 11.5, Math.PI * 0.85, Math.PI * 2.15);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      // Gold anime V-horn crest!
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(2, hy - 11);
+      ctx.lineTo(-5, hy - 22);
+      ctx.lineTo(3, hy - 15);
+      ctx.lineTo(11, hy - 22);
+      ctx.lineTo(5, hy - 11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
-      // Reinforced Steel Riot Shield with bright visor
+      drawAnimeEye(ctx, 4.5, hy, 3.5, 3.8, '#38bdf8', '#e0f2fe', 1.6, 0.7);
+
+      // Giant Rounded Cel-Shaded Mecha Riot Shield
       if (e.shieldHp > 0) {
-        const sGrad = ctx.createLinearGradient(8, -57, 21, -4);
-        sGrad.addColorStop(0, '#cbd5e1');
-        sGrad.addColorStop(0.5, '#64748b');
-        sGrad.addColorStop(1, '#334155');
-        ctx.fillStyle = sGrad;
+        ctx.fillStyle = '#94a3b8';
+        ctx.strokeStyle = ANIME_INK;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.roundRect(9, -57, 12, 53, 3);
+        ctx.roundRect(8, -56 + bob, 14, 52, 5);
         ctx.fill();
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1.8;
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(15, -55 + bob, 6, 50);
         ctx.stroke();
+        // Glossy cyan visor window
         ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(11.5, -48, 7, 10);
+        ctx.beginPath();
+        ctx.roundRect(10.5, -47 + bob, 9, 12, 2.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(12, -45.5 + bob, 3, 7);
+        // Yellow caution stripe
         ctx.fillStyle = '#facc15';
-        ctx.fillRect(11.5, -24, 7, 4);
+        ctx.fillRect(10, -22 + bob, 10, 5.5);
+        ctx.strokeRect(10, -22 + bob, 10, 5.5);
       }
       break;
     }
     case 'copter': {
-      const hover = Math.sin(time * 9 + e.id) * 4;
+      const hover = Math.sin(time * 9 + e.id) * 4.5;
       ctx.translate(0, hover);
 
-      // Landing skids
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.5;
+      // Cute skids
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.moveTo(-16, -9);
-      ctx.lineTo(16, -9);
+      ctx.moveTo(-17, -9);
+      ctx.lineTo(17, -9);
       ctx.moveTo(-10, -14);
       ctx.lineTo(-10, -9);
       ctx.moveTo(10, -14);
       ctx.lineTo(10, -9);
       ctx.stroke();
 
-      const hull = ctx.createLinearGradient(-26, -38, 26, -10);
-      hull.addColorStop(0, '#64748b');
-      hull.addColorStop(1, '#1e293b');
-      ctx.fillStyle = hull;
+      // Tail fin
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 1.9;
       ctx.beginPath();
-      ctx.ellipse(0, -24, 26, 14.5, 0, 0, Math.PI * 2);
+      ctx.moveTo(-22, -24);
+      ctx.lineTo(-34, -32);
+      ctx.lineTo(-32, -18);
+      ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      // Glossy cockpit dome
-      ctx.fillStyle = '#38bdf8';
+      // Chunky Kawaii-Mecha Wasp Drone Body
+      ctx.fillStyle = '#60a5fa';
       ctx.beginPath();
-      ctx.arc(10, -24, 8, 0, Math.PI * 2);
+      ctx.ellipse(0, -25, 27, 16, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = '#2563eb';
+      ctx.beginPath();
+      ctx.ellipse(0, -19, 24, 9, 0, 0, Math.PI);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cute yellow hazard stripe
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-16, -30, 8, 12);
+
+      // Big expressive anime drone eye-dome!
       ctx.fillStyle = '#e0f2fe';
       ctx.beginPath();
-      ctx.arc(12, -26.5, 2.5, 0, Math.PI * 2);
+      ctx.arc(11, -25, 9.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+      drawAnimeEye(ctx, 13, -25, 5.2, 5.8, '#0284c7', '#7dd3fc', 0.8, 1.0);
 
-      // Spinning rotor
-      const bladeW = 14 + Math.abs(Math.sin(time * 45)) * 28;
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-bladeW, -42, bladeW * 2, 4);
+      // Spinning cartoon rotor disc
+      const bladeW = 16 + Math.abs(Math.sin(time * 44)) * 28;
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-bladeW, -46, bladeW * 2, 5.5, 3);
+      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
-      ctx.arc(0, -40, 3, 0, Math.PI * 2);
+      ctx.arc(0, -43, 4.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       break;
     }
     case 'bazooka': {
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#09090b';
-      ctx.lineWidth = 10;
+      // Thick anime boots & legs
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 10.6;
       ctx.beginPath();
-      ctx.moveTo(-4, -22);
-      ctx.lineTo(-5, -4);
-      ctx.moveTo(4, -22);
-      ctx.lineTo(5, -4);
+      ctx.moveTo(-4.5, -21 + bob);
+      ctx.lineTo(-5.5, -4);
+      ctx.moveTo(4.5, -21 + bob);
+      ctx.lineTo(5.5, -4);
       ctx.stroke();
       ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 7.4;
+      ctx.lineWidth = 7;
       ctx.stroke();
 
-      const bGrad = ctx.createLinearGradient(-13, -50, 13, -21);
-      bGrad.addColorStop(0, '#dc2626');
-      bGrad.addColorStop(1, '#7f1d1d');
-      ctx.fillStyle = bGrad;
+      // Broad Crimson Tough-Guy Aniki Armor Vest
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 2.1;
       ctx.beginPath();
-      ctx.roundRect(-13, -50, 26, 29, 5);
+      ctx.roundRect(-13.5, -46 + bob, 27, 26, 6);
       ctx.fill();
-      ctx.strokeStyle = '#450a0a';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-
-      ctx.fillStyle = '#fdba74';
+      ctx.fillStyle = '#b91c1c';
       ctx.beginPath();
-      ctx.roundRect(-7.5, -63, 15, 13.5, 4);
+      ctx.roundRect(-12.5, -45 + bob, 11, 24, [5, 0, 0, 5]);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(-8, -64, 16, 5);
 
-      // Shoulder Rocket Tube
-      ctx.fillStyle = '#334155';
+      // Gold shoulder pauldron
+      ctx.fillStyle = '#facc15';
       ctx.beginPath();
-      ctx.roundRect(-14, -55, 42, 11, 2.5);
+      ctx.arc(-8, -42 + bob, 6.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#0f172a';
+      ctx.stroke();
+
+      // Big anime head + Pompadour hair + shiny sunglasses!
+      const hy = -57 + bob;
+      ctx.fillStyle = '#ffe4c4';
+      ctx.beginPath();
+      ctx.roundRect(-10, hy - 9, 20.5, 19, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Epic Anime Pompadour Hair!
+      ctx.fillStyle = '#1e1b4b';
+      ctx.beginPath();
+      ctx.moveTo(-10, hy - 6);
+      ctx.quadraticCurveTo(-8, hy - 22, 16, hy - 18);
+      ctx.quadraticCurveTo(18, hy - 10, 8, hy - 8);
+      ctx.lineTo(-10, hy - 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#818cf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-2, hy - 15);
+      ctx.quadraticCurveTo(5, hy - 17, 11, hy - 15);
+      ctx.stroke();
+
+      // Cool anime triangular shades with white glint!
+      ctx.fillStyle = ANIME_INK;
+      ctx.beginPath();
+      ctx.roundRect(1, hy - 3.5, 10, 5.2, 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(3, hy - 2.4, 3.2, 1.5);
+
+      // Oversized Chunky Anime Rocket Bazooka
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 2.1;
+      ctx.beginPath();
+      ctx.roundRect(-15, -52 + bob, 44, 12.5, 4);
+      ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#facc15';
-      ctx.fillRect(23, -56, 6, 13);
+      ctx.fillRect(23, -53.5 + bob, 7.5, 15.5);
+      ctx.strokeRect(23, -53.5 + bob, 7.5, 15.5);
+      drawAnimeStar(ctx, 2, -45.8 + bob, 4.2, 2, 5, '#fef08a');
       break;
     }
     case 'jetpack': {
-      const hover = Math.sin(time * 12 + e.id) * 4;
+      const hover = Math.sin(time * 12 + e.id) * 4.5;
       ctx.translate(0, hover);
-      ctx.fillStyle = '#fb923c';
+
+      // Layered anime thruster flames (orange -> yellow -> white!)
+      const fl = Math.random() * 10;
+      ctx.fillStyle = '#f97316';
       ctx.beginPath();
-      ctx.moveTo(-15, -18);
-      ctx.lineTo(-10.5, -1 + Math.random() * 11);
-      ctx.lineTo(-6, -18);
+      ctx.moveTo(-18, -19);
+      ctx.lineTo(-11.5, 1 + fl);
+      ctx.lineTo(-5, -19);
+      ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.moveTo(-15.5, -19);
+      ctx.lineTo(-11.5, -5 + fl * 0.6);
+      ctx.lineTo(-7.5, -19);
       ctx.fill();
 
-      ctx.fillStyle = '#64748b';
+      // Chunky cel-shaded twin jetpack
+      ctx.fillStyle = '#94a3b8';
+      ctx.strokeStyle = ANIME_INK;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-17, -47, 11, 27, 3);
+      ctx.roundRect(-18, -46, 12, 28, 4);
       ctx.fill();
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      ctx.fillStyle = '#2563eb';
+      // Vibrant blue sky-ace flying suit
+      ctx.fillStyle = '#3b82f6';
       ctx.beginPath();
-      ctx.roundRect(-8, -49, 19, 29, 4);
+      ctx.roundRect(-8, -47, 19, 27, 6);
       ctx.fill();
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(-7.2, -46, 8, 25);
       ctx.stroke();
 
+      // Glossy White Sci-Fi Anime Helmet with cute cat-ear fins!
       ctx.fillStyle = '#f8fafc';
       ctx.beginPath();
-      ctx.arc(2, -57, 9.5, 0, Math.PI * 2);
+      ctx.arc(2.5, -56, 11, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#0ea5e9';
+      // Cat-ear antenna fins
+      ctx.fillStyle = '#f43f5e';
       ctx.beginPath();
-      ctx.roundRect(4, -60, 7, 5, 2);
+      ctx.moveTo(-4, -64);
+      ctx.lineTo(-8, -73);
+      ctx.lineTo(1, -66);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Big glowing cyan anime visor
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.roundRect(2, -60, 10.5, 7.5, 3.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(5.5, -58, 3.2, 1.4, -0.3, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
   }
 
+  // Classic Anime Shock/Alert Exclamation Bubble!
   if (e.state === 'windup') {
+    const wy = -e.h / ENEMY_SCALE - 10;
     ctx.fillStyle = '#fef08a';
-    ctx.strokeStyle = '#b91c1c';
-    ctx.lineWidth = 3;
-    ctx.font = '700 20px "Fredoka", sans-serif';
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 3.2;
+    ctx.font = '700 22px "Fredoka", sans-serif';
     ctx.textAlign = 'center';
-    ctx.strokeText('!', 0, -e.h / ENEMY_SCALE - 9);
-    ctx.fillText('!', 0, -e.h / ENEMY_SCALE - 9);
+    ctx.strokeText('!', 0, wy);
+    ctx.fillText('!', 0, wy);
   }
 
   if (e.kind === 'sniper' && e.state === 'windup') {
     ctx.restore();
     ctx.save();
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.8)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+    ctx.lineWidth = 2.4;
     ctx.setLineDash([7, 5]);
     ctx.beginPath();
     ctx.moveTo(cx + e.facing * 32, bottomY - 52);
@@ -1517,18 +2077,26 @@ function drawRealisticEnemy(
   ctx.restore();
 
   if (e.hp < e.maxHp) {
-    const bw = 46;
+    const bw = 48;
     const ratio = Math.max(0, e.hp / e.maxHp);
-    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillStyle = ANIME_INK;
     ctx.beginPath();
-    ctx.roundRect(e.x + e.w / 2 - bw / 2, e.y - 14, bw, 6, 3);
+    ctx.roundRect(e.x + e.w / 2 - bw / 2, e.y - 15, bw, 7.5, 4);
     ctx.fill();
     ctx.fillStyle = '#fb7185';
     ctx.beginPath();
-    ctx.roundRect(e.x + e.w / 2 - bw / 2 + 1, e.y - 13, Math.max(0, (bw - 2) * ratio), 4, 2);
+    ctx.roundRect(e.x + e.w / 2 - bw / 2 + 1.5, e.y - 13.5, Math.max(0, (bw - 3) * ratio), 4.5, 2.5);
     ctx.fill();
   }
 }
+
+const BOSS_MUZZLE_RATIOS: Record<BossEntity['kind'], { mx: number; my: number; ex: number; ey: number; glowColor: string }> = {
+  truk_bengkel: { mx: 0.62, my: 0.08, ex: 0.94, ey: 0.56, glowColor: '#fb923c' },   // A: rear roof minigun
+  kapal_keruk: { mx: 0.53, my: 0.16, ex: 0.92, ey: 0.62, glowColor: '#2dd4bf' },    // B: roof cannon turret
+  kereta_pantura: { mx: 0.39, my: 0.09, ex: 0.93, ey: 0.58, glowColor: '#facc15' }, // C: armored roof turret + front buzzsaw
+  mech_gula: { mx: 0.61, my: 0.07, ex: 0.92, ey: 0.55, glowColor: '#f97316' },      // D: rear minigun + front bulldozer plow
+  benteng_langit: { mx: 0.27, my: 0.21, ex: 0.94, ey: 0.56, glowColor: '#38bdf8' }, // E: heavy main tank cannon
+};
 
 function drawRealisticBoss(
   ctx: CanvasRenderingContext2D,
@@ -1538,177 +2106,177 @@ function drawRealisticBoss(
 ): void {
   drawContactShadow(ctx, b.x + b.w / 2, b.y + b.h, groundY, b.w * 0.48);
 
-  ctx.save();
+  const meta = BOSS_MUZZLE_RATIOS[b.kind];
+  const img = getBossSprite(b.kind);
   const isFlashing = b.flashTimer > 0;
+  const isCharging = b.state === 'ram_charge';
+  const rumble = isCharging
+    ? Math.sin(time * 48) * 2.8
+    : Math.sin(time * (b.phase === 2 ? 12 : 7.5)) * 1.4;
+  const recoilX =
+    b.state === 'attack_special' || b.state === 'telegraph_primary'
+      ? Math.sin(time * 36) * 2.4
+      : 0;
 
-  if (b.kind === 'truk_bengkel') {
-    const bob =
-      b.state === 'ram_charge'
-        ? Math.sin(time * 40) * 3
-        : Math.sin(time * 5) * 1.5;
-    ctx.translate(b.x, b.y + bob);
+  ctx.save();
+  ctx.translate(b.x + recoilX, b.y + rumble);
 
-    if (b.state === 'ram_telegraph') {
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
-      ctx.fillRect(-380, b.h - 80, 380, 70);
+  // Ram telegraph warning lane for A (wedge ram nose) and D (giant bulldozer plow)
+  if (b.state === 'ram_telegraph') {
+    const warnPulse = 0.2 + Math.sin(time * 28) * 0.12;
+    ctx.fillStyle = `rgba(239, 68, 68, ${warnPulse})`;
+    ctx.fillRect(-440, b.h - 96, 440, 92);
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.72)';
+    ctx.fillRect(-440, b.h - 8, 440, 5);
+  }
+
+  // Subtle trailing exhaust & tread dust behind the war vehicle
+  for (let i = 0; i < 3; i++) {
+    const phase = (time * (isCharging ? 3.4 : 1.7) + i * 0.33) % 1;
+    const puffX = b.w * meta.ex + phase * (isCharging ? 78 : 42);
+    const puffY = b.h * 0.84 - phase * 26;
+    const puffR = 8 + phase * (isCharging ? 20 : 14);
+    ctx.fillStyle = `rgba(203, 213, 225, ${(1 - phase) * 0.32})`;
+    ctx.beginPath();
+    ctx.arc(puffX, puffY, puffR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Phase 2 subtle crimson/amber engine heat glow behind vehicle
+  if (b.phase === 2) {
+    const pulse = 0.24 + Math.sin(time * 10) * 0.1;
+    const heat = ctx.createRadialGradient(
+      b.w * 0.5,
+      b.h * 0.55,
+      20,
+      b.w * 0.5,
+      b.h * 0.55,
+      b.w * 0.58
+    );
+    heat.addColorStop(0, `rgba(239, 68, 68, ${pulse})`);
+    heat.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = heat;
+    ctx.fillRect(-30, -24, b.w + 60, b.h + 36);
+  }
+
+  // Slight tilt when ram-charging forward
+  ctx.save();
+  if (isCharging) {
+    ctx.translate(b.w * 0.5, b.h * 0.85);
+    ctx.rotate(-0.025);
+    ctx.translate(-b.w * 0.5, -b.h * 0.85);
+  }
+
+  if (img) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(img, 0, 0, b.w, b.h);
+
+    // Exact silhouette white hit-flash when struck by fruit weapons
+    if (isFlashing) {
+      const mask = getBossFlashMask(b.kind, img);
+      if (mask) {
+        ctx.save();
+        ctx.globalAlpha = 0.68;
+        ctx.drawImage(mask, 0, 0, b.w, b.h);
+        ctx.restore();
+      }
     }
-
-    // Armored Cargo Body
-    const bodyGrad = ctx.createLinearGradient(20, 30, 20, b.h - 30);
-    bodyGrad.addColorStop(0, isFlashing ? '#ffffff' : '#6b7280');
-    bodyGrad.addColorStop(0.5, isFlashing ? '#ffffff' : '#374151');
-    bodyGrad.addColorStop(1, isFlashing ? '#ffffff' : '#1f2937');
-    ctx.fillStyle = bodyGrad;
-    ctx.beginPath();
-    ctx.roundRect(20, 30, b.w - 30, b.h - 60, 4);
-    ctx.fill();
-
-    // Cab
-    const cabGrad = ctx.createLinearGradient(0, 56, 0, b.h - 30);
-    cabGrad.addColorStop(0, isFlashing ? '#ffffff' : '#dc2626');
-    cabGrad.addColorStop(1, isFlashing ? '#ffffff' : '#7f1d1d');
-    ctx.fillStyle = cabGrad;
-    ctx.beginPath();
-    ctx.roundRect(0, 56, 72, b.h - 86, [8, 2, 2, 2]);
-    ctx.fill();
-
-    // Glass windshield with diagonal reflection
-    ctx.fillStyle = b.phase === 2 ? '#fb923c' : '#38bdf8';
-    ctx.fillRect(10, 68, 40, 26);
-    ctx.fillStyle = 'rgba(255,255,255,0.4)';
-    ctx.beginPath();
-    ctx.moveTo(14, 68);
-    ctx.lineTo(28, 68);
-    ctx.lineTo(18, 94);
-    ctx.lineTo(10, 94);
-    ctx.closePath();
-    ctx.fill();
-
-    // Roof Turret
-    ctx.fillStyle = '#1f2937';
-    ctx.fillRect(88, 4, 52, 28);
-    ctx.save();
-    ctx.translate(105, 16);
-    ctx.rotate(b.turretAngle);
-    ctx.fillStyle = '#9ca3af';
-    ctx.fillRect(-44, -6, 44, 12);
-    ctx.restore();
-
-    // Giant Tires with tread & bolts
-    const wheelSpin = time * 8;
-    for (const wx of [44, 152, 208]) {
-      ctx.fillStyle = '#09090b';
-      ctx.beginPath();
-      ctx.arc(wx, b.h - 24, 24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#6b7280';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(
-        wx + Math.cos(wheelSpin) * 14,
-        b.h - 24 + Math.sin(wheelSpin) * 14
-      );
-      ctx.lineTo(
-        wx - Math.cos(wheelSpin) * 14,
-        b.h - 24 - Math.sin(wheelSpin) * 14
-      );
-      ctx.stroke();
-      ctx.fillStyle = '#9ca3af';
-      ctx.beginPath();
-      ctx.arc(wx, b.h - 24, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (b.kind === 'kapal_keruk') {
-    const hover = Math.sin(time * 3.5) * 6;
-    ctx.translate(b.x, b.y + hover);
-
-    // Hydraulic Claw Arm
-    ctx.strokeStyle = isFlashing ? '#ffffff' : '#d97706';
-    ctx.lineWidth = 14;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(50, 65);
-    ctx.lineTo(-40 - b.clawOffset, 95);
-    ctx.stroke();
-    ctx.fillStyle = isFlashing ? '#ffffff' : '#b91c1c';
-    ctx.beginPath();
-    ctx.arc(-48 - b.clawOffset, 95, 22, 0, Math.PI * 2);
-    ctx.fill();
-
-    const hullGrad = ctx.createLinearGradient(10, 40, 10, b.h - 20);
-    hullGrad.addColorStop(0, isFlashing ? '#ffffff' : '#334155');
-    hullGrad.addColorStop(1, isFlashing ? '#ffffff' : '#0f172a');
-    ctx.fillStyle = hullGrad;
-    ctx.beginPath();
-    ctx.roundRect(10, 40, b.w - 20, b.h - 60, 6);
-    ctx.fill();
-
-    ctx.fillStyle = isFlashing ? '#ffffff' : '#0284c7';
-    ctx.fillRect(24, 20, b.w - 60, 46);
-
-    ctx.fillStyle = b.phase === 2 ? '#ef4444' : '#2dd4bf';
-    ctx.beginPath();
-    ctx.arc(46, 86, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(-10, 125, 42, 24);
-    ctx.fillRect(b.w - 40, 125, 42, 24);
   } else {
-    ctx.translate(b.x, b.y);
-    const locoGrad = ctx.createLinearGradient(18, 28, 18, b.h - 28);
-    locoGrad.addColorStop(0, isFlashing ? '#ffffff' : '#44403c');
-    locoGrad.addColorStop(1, isFlashing ? '#ffffff' : '#1c1917');
-    ctx.fillStyle = locoGrad;
+    // Fallback armored silhouette while sprite finishes loading
+    ctx.fillStyle = isFlashing ? '#ffffff' : '#334155';
     ctx.beginPath();
-    ctx.roundRect(18, 28, b.w - 24, b.h - 56, 4);
+    ctx.roundRect(10, 24, b.w - 20, b.h - 32, 12);
     ctx.fill();
+  }
+  ctx.restore();
 
-    ctx.fillStyle = isFlashing ? '#ffffff' : '#991b1b';
-    ctx.fillRect(0, 74, 60, b.h - 102);
-
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath();
-    ctx.moveTo(0, b.h - 28);
-    ctx.lineTo(-34, b.h - 8);
-    ctx.lineTo(0, b.h - 8);
-    ctx.closePath();
-    ctx.fill();
-
-    const coreGlow = ctx.createRadialGradient(72, 108, 4, 72, 108, 34);
-    coreGlow.addColorStop(0, '#ffffff');
-    coreGlow.addColorStop(0.5, b.phase === 2 ? '#fef08a' : '#f97316');
-    coreGlow.addColorStop(1, 'rgba(249, 115, 22, 0)');
-    ctx.fillStyle = coreGlow;
-    ctx.beginPath();
-    ctx.arc(72, 108, 34, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#44403c';
-    ctx.fillRect(115, -16, 62, 46);
-    ctx.fillStyle = '#78716c';
-    ctx.fillRect(92, -10, 32, 18);
-
-    if (b.beamActive) {
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.85)';
-      ctx.fillRect(-980, b.beamY - b.y - 16, 1020, 32);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-980, b.beamY - b.y - 6, 1020, 12);
-    }
-
-    for (const wx of [48, 120, 196]) {
-      ctx.fillStyle = '#1c1917';
+  // Boss C (kereta_pantura): sparks & metallic glint along the giant front rotary buzzsaw wheel
+  if (b.kind === 'kereta_pantura') {
+    const sawX = b.w * 0.085;
+    const sawY = b.h * 0.65;
+    ctx.save();
+    ctx.translate(sawX, sawY);
+    ctx.rotate(-time * (b.phase === 2 ? 14 : 9));
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.55)';
+    ctx.lineWidth = 2.5;
+    for (let s = 0; s < 4; s++) {
+      const ang = (s * Math.PI) / 2;
       ctx.beginPath();
-      ctx.arc(wx, b.h - 24, 24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 3;
+      ctx.moveTo(Math.cos(ang) * 18, Math.sin(ang) * 18);
+      ctx.lineTo(Math.cos(ang) * 34, Math.sin(ang) * 34);
       ctx.stroke();
+    }
+    ctx.restore();
+    // Ground sparks kicking off bottom of buzzsaw blade
+    for (let sp = 0; sp < 4; sp++) {
+      const p = (time * 9 + sp * 0.25) % 1;
+      ctx.fillStyle = sp % 2 === 0 ? '#fef08a' : '#f97316';
+      ctx.beginPath();
+      ctx.arc(sawX + 8 + p * 28, b.h - 8 - Math.sin(p * Math.PI) * 16, 2.2, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
+
+  // Boss B (kapal_keruk): claw-strike energy slash effect when extending front spike ram
+  if (b.kind === 'kapal_keruk' && b.clawOffset > 8) {
+    const ext = Math.min(1, b.clawOffset / 140);
+    ctx.save();
+    ctx.fillStyle = `rgba(45, 212, 191, ${0.42 * ext})`;
+    ctx.beginPath();
+    ctx.moveTo(12, b.h * 0.56);
+    ctx.lineTo(-14 - b.clawOffset, b.h * 0.44);
+    ctx.lineTo(-22 - b.clawOffset, b.h * 0.62);
+    ctx.lineTo(-14 - b.clawOffset, b.h * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Weapon muzzle charge telegraph & gunfire flash aligned to exact barrel tip!
+  const muzzleX = b.w * meta.mx;
+  const muzzleY = b.h * meta.my;
+  if (b.state === 'telegraph_primary' || b.state === 'telegraph_special') {
+    const pulse = 1 + Math.sin(time * 36) * 0.28;
+    const rad = (b.state === 'telegraph_special' ? 24 : 16) * pulse;
+    const g = ctx.createRadialGradient(muzzleX, muzzleY, 2, muzzleX, muzzleY, rad);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.45, meta.glowColor);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(muzzleX, muzzleY, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Active cannon laser beam firing straight across the arena from the turret barrel!
+  if (b.beamActive) {
+    const localBeamY = b.beamY - (b.y + rumble);
+    const beamColor = b.phase === 2 ? 'rgba(244, 63, 94, 0.90)' : 'rgba(56, 189, 248, 0.90)';
+    // Vertical beam feeder flare from turret muzzle
+    ctx.fillStyle = beamColor;
+    ctx.fillRect(muzzleX - 1020, localBeamY - 22, 1020, 44);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(muzzleX - 1020, localBeamY - 9, 1020, 18);
+
+    // Muzzle blast ring at cannon tip
+    const flare = ctx.createRadialGradient(muzzleX, localBeamY, 4, muzzleX, localBeamY, 44);
+    flare.addColorStop(0, '#ffffff');
+    flare.addColorStop(0.45, meta.glowColor);
+    flare.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = flare;
+    ctx.beginPath();
+    ctx.arc(muzzleX, localBeamY, 44, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Headlight / aggressive visor glint for phase intensity
+  const glintColor = b.phase === 2 ? '#ef4444' : meta.glowColor;
+  ctx.fillStyle = glintColor;
+  ctx.globalAlpha = 0.6 + Math.sin(time * 16) * 0.25;
+  ctx.beginPath();
+  ctx.arc(b.w * 0.14, b.h * 0.44, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
 
   ctx.restore();
 }

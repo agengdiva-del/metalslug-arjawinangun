@@ -30,7 +30,12 @@ export type EnemyKind =
   | 'bazooka'
   | 'jetpack';
 
-export type BossKind = 'truk_bengkel' | 'kapal_keruk' | 'kereta_pantura';
+export type BossKind =
+  | 'truk_bengkel'
+  | 'kapal_keruk'
+  | 'kereta_pantura'
+  | 'mech_gula'
+  | 'benteng_langit';
 
 export interface WeaponSpec {
   id: FruitWeaponId;
@@ -228,7 +233,7 @@ export interface LevelConfig {
   id: number;
   name: string;
   location: string;
-  theme: 'market' | 'harbor' | 'mountain';
+  theme: 'market' | 'harbor' | 'mountain' | 'factory' | 'fortress';
   length: number;
   bossArenaX: number;
   groundY: number;
@@ -279,4 +284,5 @@ export interface HudSnapshot {
   enemiesDefeated: number;
   packagesDelivered: number;
   difficulty: DifficultyMode;
+  autoFire: boolean;
 }

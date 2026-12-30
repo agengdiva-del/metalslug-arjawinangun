@@ -120,7 +120,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
               Hore! Kamu Juara!
             </h2>
             <p className="mt-1.5 text-sm font-semibold text-stone-300">
-              Semua paket buah dari Arjawinangun sampai ke Gunung Ciremai terkirim dengan selamat!
+              Semua paket buah melewati 5 zona dari Pasar Arjawinangun hingga Benteng Langit berhasil terkirim dengan selamat!
             </p>
 
             <div className="mt-5 grid grid-cols-3 gap-3 py-3 border-y border-stone-800 text-center">

@@ -101,8 +101,8 @@ class ArcadeAudioSynth {
   }
 
   public shootJeruk(): void {
-    this.playTone(540, 170, 0.075, 'square', 0.07);
-    this.playNoise(0.045, 2200, 0.05, 'bandpass');
+    this.playTone(540, 175, 0.065, 'triangle', 0.048);
+    this.playNoise(0.038, 2200, 0.03, 'bandpass');
   }
 
   public shootSemangka(): void {

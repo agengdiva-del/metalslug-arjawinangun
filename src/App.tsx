@@ -14,7 +14,7 @@ import { DifficultyMode, FruitWeaponId, HudSnapshot } from './game/types';
 const INITIAL_HUD: HudSnapshot = {
   screen: 'TITLE_MENU',
   levelIndex: 0,
-  levelCount: 3,
+  levelCount: 5,
   levelName: 'Pasar Arjawinangun',
   levelLocation: 'Distrik Pasar · Cirebon Barat',
   hp: 5,
@@ -45,6 +45,7 @@ const INITIAL_HUD: HudSnapshot = {
   enemiesDefeated: 0,
   packagesDelivered: 0,
   difficulty: 'normal',
+  autoFire: true,
 };
 
 export default function App() {
@@ -117,6 +118,10 @@ export default function App() {
     []
   );
 
+  const handleToggleAutoFire = useCallback(() => {
+    engineRef.current?.toggleAutoFire();
+  }, []);
+
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0d0c14]">
       {/* Isolated Full-Viewport Game Canvas */}
@@ -144,6 +149,7 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onPause={handlePause}
           onSelectWeapon={handleSelectWeapon}
+          onToggleAutoFire={handleToggleAutoFire}
           onTouchInput={handleTouchInput}
           onTouchAction={handleTouchAction}
         />

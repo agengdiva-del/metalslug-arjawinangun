@@ -77,20 +77,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Left-Aligned Title Lockup & Controls */}
       <div className="relative z-10 h-full flex flex-col justify-between px-8 py-10 md:px-14 md:py-12 max-w-2xl">
-        <div className="flex items-center gap-3 text-sm font-bold tracking-wide text-amber-200/95">
-          <span>3 Misi Seru</span>
-          <span aria-hidden="true">·</span>
-          <span>5 Senjata Buah</span>
-          <span aria-hidden="true">·</span>
-          <span>Lawan Boss Raksasa</span>
-          {highScore > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-num text-yellow-300">
-                Rekor {highScore.toLocaleString()}
-              </span>
-            </>
-          )}
+        <div className="flex items-center gap-3.5 text-sm font-bold tracking-wide text-amber-200/95">
+          <img
+            src="/icons/icon-192.png"
+            alt="Logo Arjawinangun Delivery"
+            referrerPolicy="no-referrer"
+            className="w-12 h-12 rounded-xl shadow-lg shadow-black/60 shrink-0"
+          />
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span>5 Misi Seru</span>
+            <span aria-hidden="true">·</span>
+            <span>5 Senjata Buah</span>
+            <span aria-hidden="true">·</span>
+            <span>5 Boss Road Destroyer</span>
+            {highScore > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono-num text-yellow-300">
+                  Rekor {highScore.toLocaleString()}
+                </span>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="my-auto py-4">
@@ -216,7 +224,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
         {/* Single Flat Control-Hint Line */}
         <div className="text-xs md:text-sm text-amber-100/90 font-semibold tracking-wide">
-          Gerak: WASD / Panah · Lompat: Spasi · Tembak: J / Klik · Bom Durian: K · Ganti Buah: 1-4 · Jeda: Esc
+          Gerak: WASD / Panah · Lompat: Spasi · Tembak: Otomatis · Bom Durian: K · Ganti Buah: 1-4 · Jeda: Esc
         </div>
       </div>
     </div>

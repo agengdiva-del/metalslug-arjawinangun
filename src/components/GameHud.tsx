@@ -15,6 +15,7 @@ interface GameHudProps {
   onToggleMute: () => void;
   onPause: () => void;
   onSelectWeapon: (id: FruitWeaponId) => void;
+  onToggleAutoFire: () => void;
   onTouchInput: (
     key: 'left' | 'right' | 'up' | 'down' | 'shoot',
     pressed: boolean
@@ -28,6 +29,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onPause,
   onSelectWeapon,
+  onToggleAutoFire,
   onTouchInput,
   onTouchAction,
 }) => {
@@ -213,6 +215,23 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
           </button>
+
+          <button
+            type="button"
+            onClick={onToggleAutoFire}
+            className={`px-3 py-1.5 rounded-xl border-2 text-center transition-colors cursor-pointer ${
+              hud.autoFire
+                ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                : 'bg-stone-900/80 border-stone-600 text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            <div className="font-display font-bold text-xs tracking-wide">
+              AUTO
+            </div>
+            <div className="font-mono-num text-[10px] font-bold">
+              {hud.autoFire ? 'ON' : 'OFF'}
+            </div>
+          </button>
         </div>
 
         {/* Mobile / Android Touch Controls (visible on small viewports or coarse pointer devices) */}
@@ -278,13 +297,14 @@ export const GameHud: React.FC<GameHudProps> = ({
             </button>
             <button
               type="button"
-              onPointerDown={() => onTouchInput('shoot', true)}
-              onPointerUp={() => onTouchInput('shoot', false)}
-              onPointerLeave={() => onTouchInput('shoot', false)}
-              onPointerCancel={() => onTouchInput('shoot', false)}
-              className="px-4 h-12 rounded-2xl bg-amber-400 text-stone-950 font-display font-bold text-sm active:bg-amber-300"
+              onPointerDown={() => onToggleAutoFire()}
+              className={`px-4 h-12 rounded-2xl font-display font-bold text-sm border-2 transition-colors ${
+                hud.autoFire
+                  ? 'bg-emerald-400 border-emerald-200 text-stone-950 active:bg-emerald-300'
+                  : 'bg-amber-400 border-amber-200 text-stone-950 active:bg-amber-300'
+              }`}
             >
-              TEMBAK
+              {hud.autoFire ? 'AUTO: ON' : 'TEMBAK'}
             </button>
           </div>
         </div>

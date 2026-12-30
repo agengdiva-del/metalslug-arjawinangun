@@ -107,6 +107,7 @@ export class ArjawinangunEngine {
   private durianBombs = 5;
   private fireCooldown = 0;
   private bombCooldown = 0;
+  private autoFire = true;
 
   // World entities
   private crates: Crate[] = [];
@@ -397,6 +398,12 @@ export class ArjawinangunEngine {
     }
   }
 
+  public toggleAutoFire(): void {
+    this.autoFire = !this.autoFire;
+    arcadeAudio.click();
+    this.emitHud(true);
+  }
+
   public cycleWeapon(dir: 1 | -1): void {
     const idx = WEAPON_ORDER.indexOf(this.player.activeWeapon);
     for (let step = 1; step <= WEAPON_ORDER.length; step++) {
@@ -675,15 +682,15 @@ export class ArjawinangunEngine {
       p.aimAngle = p.facing === 1 ? 0 : Math.PI;
     }
 
-    // Shooting
-    const wantsShoot =
+    // Continuous auto-fire (default ON) or manual shoot input
+    const manualShoot =
       this.held.has('KeyJ') ||
       this.held.has('KeyZ') ||
       this.held.has('KeyF') ||
       this.mouseDown ||
       this.touchHeld.shoot;
 
-    if (wantsShoot && this.fireCooldown <= 0) {
+    if ((this.autoFire || manualShoot) && this.fireCooldown <= 0) {
       this.firePlayerWeapon();
     }
 
@@ -916,7 +923,7 @@ export class ArjawinangunEngine {
 
   private spawnEnemy(kind: EnemyKind, x: number, y?: number): void {
     const diffMult = this.difficulty === 'hard' ? 1.35 : 1.0;
-    const levelMult = 1 + this.levelIndex * 0.2;
+    const levelMult = 1 + this.levelIndex * 0.24;
     const scale = diffMult * levelMult;
 
     const specs: Record<
@@ -965,15 +972,17 @@ export class ArjawinangunEngine {
   private spawnBoss(): void {
     this.bossSpawned = true;
     const diffMult = this.difficulty === 'hard' ? 1.35 : 1.0;
-    const baseHpByLevel = [780, 1080, 1450][this.levelIndex] || 900;
+    const baseHpByLevel = [780, 1120, 1520, 1980, 2600][this.levelIndex] || 1100;
     const maxHp = Math.round(baseHpByLevel * diffMult);
     const dims: Record<
       LevelConfig['bossKind'],
       { w: number; h: number; yOffset: number }
     > = {
-      truk_bengkel: { w: 235, h: 148, yOffset: 148 },
-      kapal_keruk: { w: 220, h: 170, yOffset: 185 },
-      kereta_pantura: { w: 255, h: 175, yOffset: 175 },
+      truk_bengkel: { w: 320, h: 140, yOffset: 140 },   // Road Destroyer A
+      kapal_keruk: { w: 332, h: 140, yOffset: 140 },    // Road Destroyer B
+      kereta_pantura: { w: 338, h: 145, yOffset: 145 }, // Road Destroyer C
+      mech_gula: { w: 344, h: 170, yOffset: 170 },      // Road Destroyer D
+      benteng_langit: { w: 378, h: 148, yOffset: 148 }, // Road Destroyer E
     };
     const d = dims[this.level.bossKind];
     const homeX = this.cameraX + this.viewW - d.w - 36;
@@ -1175,14 +1184,15 @@ export class ArjawinangunEngine {
           e.stateTimer -= dt;
           if (e.stateTimer <= 0) {
             e.state = 'patrol';
+            const cdLevelMult = Math.max(0.62, 1 - this.levelIndex * 0.09);
             e.fireCooldown =
-              e.kind === 'sniper'
+              (e.kind === 'sniper'
                 ? 2.2
                 : e.kind === 'bazooka'
                 ? 2.1
                 : this.difficulty === 'hard'
                 ? 1.35
-                : 1.8;
+                : 1.8) * cdLevelMult;
 
             if (e.kind === 'grenadier') {
               this.spawnProjectile({
@@ -1384,6 +1394,32 @@ export class ArjawinangunEngine {
             b.state = 'telegraph_primary';
             b.stateTimer = 0.5;
           }
+        } else if (b.kind === 'mech_gula') {
+          if (b.attackIndex === 2 && b.phase === 2) {
+            b.state = 'ram_telegraph';
+            b.stateTimer = 0.72;
+          } else if (b.attackIndex === 1) {
+            b.state = 'telegraph_special';
+            b.stateTimer = 0.5;
+          } else {
+            b.state = 'telegraph_primary';
+            b.stateTimer = 0.42;
+          }
+        } else if (b.kind === 'benteng_langit') {
+          if (b.attackIndex === 2) {
+            b.state = 'telegraph_special';
+            b.stateTimer = 0.85;
+            b.beamY =
+              Math.random() < 0.5
+                ? this.level.groundY - 52
+                : this.level.groundY - 155;
+          } else if (b.attackIndex === 1) {
+            b.state = 'telegraph_special';
+            b.stateTimer = 0.5;
+          } else {
+            b.state = 'telegraph_primary';
+            b.stateTimer = 0.4;
+          }
         } else {
           // Kereta Pantura
           if (b.attackIndex === 2 && b.phase === 2) {
@@ -1407,7 +1443,7 @@ export class ArjawinangunEngine {
       if (b.stateTimer <= 0) {
         this.executeBossPrimary(b, px, py);
         b.state = 'idle';
-        b.stateTimer = b.phase === 2 ? 0.85 : 1.2;
+        b.stateTimer = b.phase === 2 ? 0.72 : 1.05;
       }
     } else if (b.state === 'telegraph_special') {
       b.stateTimer -= dt;
@@ -1415,16 +1451,19 @@ export class ArjawinangunEngine {
         b.clawOffset = -20; // pull back windup
       }
       if (b.stateTimer <= 0) {
-        if (b.kind === 'kereta_pantura' && b.phase === 2 && b.attackIndex === 2) {
+        if (
+          (b.kind === 'kereta_pantura' && b.phase === 2 && b.attackIndex === 2) ||
+          (b.kind === 'benteng_langit' && b.attackIndex === 2)
+        ) {
           b.state = 'attack_special';
-          b.stateTimer = 1.05;
+          b.stateTimer = b.kind === 'benteng_langit' ? 1.2 : 1.05;
           b.beamActive = true;
           arcadeAudio.shootNanas();
-          this.addShake(6, 0.5);
+          this.addShake(7, 0.55);
         } else {
           this.executeBossSpecial(b, px, py);
           b.state = 'idle';
-          b.stateTimer = b.phase === 2 ? 0.95 : 1.35;
+          b.stateTimer = b.phase === 2 ? 0.85 : 1.2;
         }
       }
     } else if (b.state === 'attack_special') {
@@ -1481,15 +1520,41 @@ export class ArjawinangunEngine {
   }
 
   private executeBossPrimary(b: BossEntity, px: number, py: number): void {
-    const shots = b.phase === 2 ? 4 : 3;
-    const originX = b.x + 24;
-    const originY = b.y + (b.kind === 'kapal_keruk' ? 95 : 42);
+    const baseShots =
+      b.kind === 'benteng_langit' ? 5 : b.kind === 'mech_gula' ? 4 : 3;
+    const shots = b.phase === 2 ? baseShots + 1 : baseShots;
+    const originX =
+      b.x +
+      b.w *
+        (b.kind === 'benteng_langit'
+          ? 0.27
+          : b.kind === 'kereta_pantura'
+          ? 0.39
+          : b.kind === 'kapal_keruk'
+          ? 0.53
+          : b.kind === 'mech_gula'
+          ? 0.61
+          : 0.62);
+    const originY =
+      b.y +
+      b.h *
+        (b.kind === 'benteng_langit'
+          ? 0.21
+          : b.kind === 'kapal_keruk'
+          ? 0.16
+          : b.kind === 'kereta_pantura'
+          ? 0.09
+          : b.kind === 'mech_gula'
+          ? 0.07
+          : 0.08);
     const baseAng = Math.atan2(py - originY, px - originX);
 
     for (let i = 0; i < shots; i++) {
-      const spread = (i - (shots - 1) / 2) * 0.16;
+      const spread = (i - (shots - 1) / 2) * (b.kind === 'benteng_langit' ? 0.14 : 0.16);
       const ang = baseAng + spread;
-      const spd = b.phase === 2 ? 430 : 350;
+      const spd =
+        (b.phase === 2 ? 440 : 360) +
+        (b.kind === 'benteng_langit' ? 60 : b.kind === 'mech_gula' ? 35 : 0);
       this.spawnProjectile({
         fromPlayer: false,
         kind: 'boss_orb',
@@ -1497,15 +1562,22 @@ export class ArjawinangunEngine {
         y: originY,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        radius: 9,
+        radius: b.kind === 'benteng_langit' ? 10 : 9,
         damage: 1,
-        life: 2.8,
+        life: 2.9,
         pierce: 1,
         gravity: 0,
         bounces: 0,
         angle: ang,
         spin: 0,
-        color: b.kind === 'kapal_keruk' ? '#2dd4bf' : '#f97316',
+        color:
+          b.kind === 'kapal_keruk'
+            ? '#2dd4bf'
+            : b.kind === 'benteng_langit'
+            ? '#38bdf8'
+            : b.kind === 'mech_gula'
+            ? '#fb923c'
+            : '#f97316',
       });
     }
   }
@@ -1545,6 +1617,64 @@ export class ArjawinangunEngine {
       }
       if (b.phase === 2 && this.enemies.length < 2) {
         this.spawnEnemy('copter', this.cameraX + this.viewW * 0.45, 175);
+      }
+    } else if (b.kind === 'mech_gula') {
+      // Caramel boiler mortar zones + bouncing steel drum barrels
+      const zones = b.phase === 2 ? 5 : 3;
+      for (let i = 0; i < zones; i++) {
+        const zx =
+          this.cameraX +
+          80 +
+          ((this.viewW - 400) * (i + Math.random() * 0.45)) / zones;
+        this.hazards.push({
+          x: zx,
+          y: this.level.groundY,
+          w: 88,
+          timer: b.phase === 2 ? 0.9 : 1.05,
+          maxTimer: b.phase === 2 ? 0.9 : 1.05,
+          kind: 'mortar',
+        });
+      }
+      this.spawnProjectile({
+        fromPlayer: false,
+        kind: 'boss_tire',
+        x: b.x - 8,
+        y: this.level.groundY - 24,
+        vx: -410,
+        vy: -320,
+        radius: 19,
+        damage: 1,
+        life: 3.4,
+        pierce: 1,
+        gravity: 1120,
+        bounces: 4,
+        angle: 0,
+        spin: -11,
+        color: '#b45309',
+      });
+    } else if (b.kind === 'benteng_langit') {
+      // Final sky citadel storm: mortar barrage + aerial reinforcement drones!
+      const zones = b.phase === 2 ? 6 : 4;
+      for (let i = 0; i < zones; i++) {
+        const zx =
+          this.cameraX +
+          70 +
+          ((this.viewW - 380) * (i + Math.random() * 0.4)) / zones;
+        this.hazards.push({
+          x: zx,
+          y: this.level.groundY,
+          w: 86,
+          timer: b.phase === 2 ? 0.82 : 0.98,
+          maxTimer: b.phase === 2 ? 0.82 : 0.98,
+          kind: 'mortar',
+        });
+      }
+      if (this.enemies.length < (b.phase === 2 ? 3 : 2)) {
+        this.spawnEnemy(
+          Math.random() < 0.5 ? 'jetpack' : 'copter',
+          this.cameraX + this.viewW * 0.42,
+          175
+        );
       }
     } else {
       // Mortar rain with danger zones
@@ -2301,6 +2431,7 @@ export class ArjawinangunEngine {
       enemiesDefeated: this.enemiesDefeated,
       packagesDelivered: this.packagesDelivered,
       difficulty: this.difficulty,
+      autoFire: this.autoFire,
     });
   }
 }
